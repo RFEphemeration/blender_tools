@@ -22,7 +22,7 @@ class NGON_PT_tools(bpy.types.Panel):
                       ("ngon_merge", "Merge   M"), ("ngon_make_planar", "Make Planar")]),
             ("Edge", [("ngon_move_edge"+suffix, "Move   G"), ("ngon_rotate_edge"+suffix, "Rotate   R"),
                       ("ngon_dissolve_edge", "Dissolve   Ctrl X")]),
-            ("Vertex", [("move_keep_normals", "Slide   G"), ("vertex_rip_merge_keep_normals", "Rip / Merge   V / M"),
+            ("Vertex", [("ngon_move_vertex"+suffix, "Move   G"), ("vertex_rip_merge_keep_normals", "Rip / Merge   V / M"),
                         ("ngon_dissolve_vertex", "Dissolve   Ctrl X")]),
             ("Mesh", [("ngon_slide_cut", "Cut and Slide   Ctrl B"), ("ngon_simplify", "Simplify")]),
         ):

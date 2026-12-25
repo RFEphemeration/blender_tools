@@ -39,7 +39,7 @@ def command(action, bm, adaptive):
         elif edge:
             op = 'ngon_move_edge' if action == 'MOVE' else 'ngon_rotate_edge'
         elif nv == 1 and action == 'MOVE':
-            return 'move_keep_normals'
+            op = 'ngon_move_vertex'
         else:
             return None
         return op + ('_topology' if adaptive else '')
