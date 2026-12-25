@@ -26,7 +26,7 @@ class PlaneDrag(MeshEdit):
         change_plane(bm, face, self.target(face), self.travel_limit(face))
 
     def invoke(self, context, event):
-        if context.area.type != 'VIEW_3D' or event.ctrl:
+        if context.area.type != 'VIEW_3D' or (event.ctrl and not self.planar_shortcut):
             return context.window_manager.invoke_props_dialog(self)
         self.mesh = context.edit_object.data
         self.bm = bmesh.from_edit_mesh(self.mesh)

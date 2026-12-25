@@ -1,17 +1,19 @@
 import bmesh
+import bpy
 from ..geometry.topology import commit, index_mesh
 from ..geometry.transfer import replace_mesh
 
 
 class MeshEdit:
     bl_options = {'REGISTER', 'UNDO'}
+    planar_shortcut: bpy.props.BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
         return context.mode == 'EDIT_MESH' and len(context.objects_in_mode) == 1
 
     def invoke(self, context, event):
-        if event.ctrl or context.area.type != 'VIEW_3D':
+        if (event.ctrl and not self.planar_shortcut) or context.area.type != 'VIEW_3D':
             return context.window_manager.invoke_props_dialog(self)
         self.mesh = context.edit_object.data
         self.live = bmesh.from_edit_mesh(self.mesh)

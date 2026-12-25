@@ -1,0 +1,94 @@
+"""Addon keymaps restricted to the visible Planar Modeling sidebar."""
+import bpy
+import bmesh
+
+CATEGORY = "Planar Modeling"
+bindings = []
+SHORTCUTS = (
+    ('G', False, False, 'MOVE'),
+    ('R', False, False, 'ROTATE'),
+    ('M', False, False, 'MERGE'),
+    ('B', True, False, 'CUT'),
+    ('B', True, True, 'CUT'),
+    ('X', True, False, 'DISSOLVE'),
+    ('V', False, False, 'RIP'),
+)
+
+
+def enabled(context):
+    if context.mode != 'EDIT_MESH' or len(context.objects_in_mode) != 1:
+        return False
+    area = context.area
+    if not area or area.type != 'VIEW_3D' or not context.space_data.show_region_ui:
+        return False
+    return any(r.type == 'UI' and r.width > 1 and
+               getattr(r, 'active_panel_category', None) == CATEGORY for r in area.regions)
+
+
+def command(action, bm, adaptive):
+    nv = sum(v.select for v in bm.verts)
+    ne = sum(e.select for e in bm.edges)
+    nf = sum(f.select for f in bm.faces)
+    edge = ne == 1 and nv == 2
+    if action in {'MOVE', 'ROTATE'}:
+        if nf == 1:
+            op = 'ngon_translate' if action == 'MOVE' else 'ngon_rotate'
+        elif edge:
+            op = 'ngon_move_edge' if action == 'MOVE' else 'ngon_rotate_edge'
+        elif nv == 1 and action == 'MOVE':
+            return 'move_keep_normals'
+        else:
+            return None
+        return op + ('_topology' if adaptive else '')
+    if action == 'CUT' and (edge or nv == 1):
+        return 'ngon_slide_cut'
+    if action == 'DISSOLVE':
+        if edge:
+            return 'ngon_dissolve_edge'
+        if nv == 1:
+            return 'ngon_dissolve_vertex'
+    if action == 'MERGE' and nf == 2:
+        return 'ngon_merge'
+    if (action == 'RIP' and nv == 1) or (action == 'MERGE' and edge):
+        return 'vertex_rip_merge_keep_normals'
+    return None
+
+
+class PlanarShortcut(bpy.types.Operator):
+    bl_idname = "mesh.ngon_shortcut"
+    bl_label = "Planar Modeling Shortcut"
+    bl_options = {'INTERNAL'}
+    action: bpy.props.StringProperty()
+
+    @classmethod
+    def poll(cls, context):
+        return enabled(context)
+
+    def invoke(self, context, event):
+        bm = bmesh.from_edit_mesh(context.edit_object.data)
+        name = command(self.action, bm, context.window_manager.ngon_adaptive)
+        if not name:
+            return {'PASS_THROUGH'}
+        result = getattr(bpy.ops.mesh, name)('INVOKE_DEFAULT', planar_shortcut=True)
+        return {'CANCELLED'} if 'CANCELLED' in result else {'FINISHED'}
+
+
+def register():
+    bpy.types.WindowManager.ngon_adaptive = bpy.props.BoolProperty(
+        name="Allow Topology Changes", default=True,
+        description="Use topology-changing variants for Grab and Rotate")
+    config = bpy.context.window_manager.keyconfigs.addon
+    if config:
+        km = config.keymaps.new(name='Mesh', space_type='EMPTY')
+        for key, ctrl, shift, action in SHORTCUTS:
+            item = km.keymap_items.new(PlanarShortcut.bl_idname, key, 'PRESS',
+                                       ctrl=ctrl, shift=shift, head=True)
+            item.properties.action = action
+            bindings.append((km, item))
+
+
+def unregister():
+    while bindings:
+        km, item = bindings.pop()
+        km.keymap_items.remove(item)
+    del bpy.types.WindowManager.ngon_adaptive

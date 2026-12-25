@@ -18,8 +18,19 @@ the face's geometry.
 This experimental add-on has been tested in Blender 5.3.1. Run
 `python build.py` from the repository root, then choose **Install from Disk**
 in Blender's Add-ons preferences and select `dist/ngon_low_poly.zip`.
-Enable **N-Gon Planar Modeling**. Edit a single mesh and open **N-Gon**
+Enable **N-Gon Planar Modeling**. Edit a single mesh and open **Planar Modeling**
 in the 3D View sidebar or **Mesh > Planar Modeling**.
+
+### Planar Modeling tab
+
+Press N in the viewport and choose **Planar Modeling**. With this tab
+visible, G moves a selected face or edge or slides one corner. R rotates
+a face or edge. **Allow Topology Changes** chooses the adaptive G/R
+variants for faces and edges. M merges two faces or adjacent vertices,
+V rips a vertex, Ctrl+X dissolves a vertex or edge and Ctrl+B cuts a
+corner or edge (Ctrl+Shift+B also works). Unsupported selections pass
+through to Blender. Hide the sidebar or switch tabs to get normal key
+behavior back. The add-on removes its keymap entries when disabled.
 
 Try the tools on a duplicate first. On a default cube, select only the top
 face and run **Translate Face Along Normal**. Move the mouse right until

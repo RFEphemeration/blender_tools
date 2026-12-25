@@ -3,7 +3,7 @@ bl_info = {
     "author": "Robinson Farrar",
     "version": (0, 1, 0),
     "blender": (4, 2, 0),
-    "location": "View3D > Edit Mode > N-Gon",
+    "location": "View3D > Edit Mode > Planar Modeling",
     "category": "Mesh",
 }
 
@@ -23,15 +23,17 @@ def register():
     from .operators.simplify import Simplify
     from .ui.menus import NGON_MT_tools, menu
     from .ui.panels import NGON_PT_tools
+    from .ui import shortcuts
 
     global classes
     classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
                EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, MakePlanar,
                DissolveVertex, DissolveEdge, SlideCut, VertexSlide,
-               VertexRipMerge, Simplify, NGON_MT_tools, NGON_PT_tools)
+               VertexRipMerge, Simplify, NGON_MT_tools, NGON_PT_tools, shortcuts.PlanarShortcut)
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.VIEW3D_MT_edit_mesh.append(menu)
+    shortcuts.register()
 
 
 def unregister():
@@ -39,6 +41,8 @@ def unregister():
     import importlib
     import sys
     from .ui.menus import menu
+    from .ui import shortcuts
+    shortcuts.unregister()
     bpy.types.VIEW3D_MT_edit_mesh.remove(menu)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
