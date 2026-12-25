@@ -1,0 +1,77 @@
+"""BMesh edit transactions. Trial copies keep failed edits out of Edit Mode."""
+from math import isfinite
+import bmesh
+from .planes import Plane
+from .constraints import plane, fit
+from mathutils.geometry import intersect_line_line_2d
+
+
+def index_mesh(bm):
+    for seq in (bm.verts, bm.edges, bm.faces):
+        seq.index_update()
+        seq.ensure_lookup_table()
+    bm.normal_update()
+
+
+def validate(bm, previous):
+    if not bm.faces or any(not e.is_manifold and not e.is_boundary for e in bm.edges):
+        raise ValueError("Expected a surface without loose or non-manifold edges")
+    if any(not v.is_manifold for v in bm.verts):
+        raise ValueError("Disconnected or loose vertex")
+    for e in bm.edges:
+        if e.calc_length() < 1e-6 or (e.is_manifold and not e.is_contiguous):
+            raise ValueError("Collapsed edge or inconsistent winding")
+    for f in bm.faces:
+        n = f.normal
+        if not isfinite(f.calc_area()) or f.calc_area() < 1e-10:
+            raise ValueError("Degenerate face")
+        if f in previous and n.dot(previous[f]) <= 0:
+            raise ValueError("Face flipped or rotated too far")
+        if len(f.verts) <= 3:
+            continue
+        origin = f.verts[0].co
+        if any(abs((v.co-origin).dot(n)) > 1e-5 for v in f.verts):
+            raise ValueError("Non-planar polygon")
+        axis = max(range(3), key=lambda i: abs(n[i]))
+        points = [tuple(v.co[i] for i in range(3) if i != axis) for v in f.verts]
+        for i, a in enumerate(points):
+            for j in range(i+2, len(points)):
+                if i == 0 and j == len(points)-1:
+                    continue
+                if intersect_line_line_2d(points[i-1], a, points[j-1], points[j]):
+                    raise ValueError("Self-crossing polygon")
+
+
+def checked(bm, edit):
+    characteristic = len(bm.verts) - len(bm.edges) + len(bm.faces)
+    old = {f: f.normal.copy() for f in bm.faces}
+    edit(bm)
+    index_mesh(bm)
+    if characteristic != len(bm.verts) - len(bm.edges) + len(bm.faces):
+        raise ValueError("Edit changes surface topology")
+    validate(bm, old)
+
+
+def commit(bm, edit):
+    index_mesh(bm)
+    trial = bm.copy()
+    try:
+        index_mesh(trial)
+        checked(trial, edit)
+    finally:
+        trial.free()
+    edit(bm)
+    index_mesh(bm)
+
+
+def merge(bm, first, second, average):
+    a, b = bm.faces[first], bm.faces[second]
+    shared = set(a.edges).intersection(b.edges)
+    if len(shared) != 1:
+        raise ValueError("Faces must share one edge")
+    edge = shared.pop()
+    target = plane(a)
+    if average:
+        target = Plane.through(a.normal + b.normal, edge.verts[0].co)
+    fit({a: target, b: target})
+    bmesh.ops.dissolve_edges(bm, edges=[edge], use_verts=False)
