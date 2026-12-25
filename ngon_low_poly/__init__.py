@@ -15,6 +15,7 @@ def register():
     from .operators.face_rotate_topology import FaceRotateTopology, FaceTranslateTopology
     from .operators.edge_transform import EdgeMove, EdgeRotate, EdgeMoveTopology, EdgeRotateTopology
     from .operators.face_merge import FaceMerge
+    from .operators.dissolve import DissolveVertex, DissolveEdge
     from .operators.planarize import MakePlanar
     from .operators.slide_cut import SlideCut
     from .operators.vertex_slide import VertexSlide
@@ -26,7 +27,7 @@ def register():
     global classes
     classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
                EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, MakePlanar,
-               SlideCut, VertexSlide,
+               DissolveVertex, DissolveEdge, SlideCut, VertexSlide,
                VertexRipMerge, Simplify, NGON_MT_tools, NGON_PT_tools)
     for cls in classes:
         bpy.utils.register_class(cls)

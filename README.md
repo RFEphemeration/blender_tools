@@ -50,6 +50,8 @@ vertical. Distances, axes and pivot coordinates are in object space.
 | Rotate Face Plane | Select one face. Set an axis and angle. Use the face center or supply a pivot. |
 | Rotate Face with Topology Changes | Select one face. Use the same rotation controls to split corners and cross supported edge and face collapses. |
 | Merge Faces Onto Plane | Select two faces sharing one edge. Choose the active face plane or an average normal through the shared edge. |
+| Dissolve Vertex to Plane | Select one interior vertex to replace its fan with one planar polygon. Average uses the mean incident normal through the boundary center. |
+| Dissolve Edge to Plane | Select one shared edge to merge its faces using the same planes as Merge Faces. |
 | Make Faces Planar | Select one or more polygons. Fit each to a plane through its vertex average using its current face normal. |
 | Cut and Slide Face | Select a vertex or edge and move right to slide a new bevel face into the mesh. |
 | Move Edge / Rotate Edge | Select a single crease. The two adjacent planes move together with fixed connectivity. |
@@ -77,6 +79,10 @@ vertex slides along that line to meet the edited face's new plane.
 For example, moving the top of a tapered box upward should extend the sloping
 side edges and change the size of the top face. The side faces keep their
 original slopes.
+
+Merge and dissolve try to preserve all neighboring planes first. If those
+constraints conflict, adjacent triangles can tilt. Enable **Lock Neighbor
+Normals** to cancel instead. Active mode needs an incident active face.
 
 ### Repairing twisted polygons
 
