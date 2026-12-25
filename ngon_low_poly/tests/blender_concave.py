@@ -29,6 +29,7 @@ def exercise(cls, index, amount, feature):
             k:v for k,v in vars(cls).items() if not k.startswith('_')})()
         op.distance = op.angle = op.depth = amount
         op.direction = 'D'
+        op.parallel = False
         op.axis = (1,0,0)
         op.use_center = True
         op.apply_edit(bm)

@@ -24,7 +24,7 @@ def register():
     from .operators.brush import BrushSettings, PlanarBrush
     from .ui.menus import NGON_MT_tools, menu
     from .ui.panels import NGON_PT_tools, NGON_PT_native, NGON_PT_brush
-    from .ui import shortcuts
+    from .ui import shortcuts, status
 
     global classes
     classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
@@ -38,6 +38,7 @@ def register():
     bpy.types.WindowManager.ngon_brush = bpy.props.PointerProperty(type=BrushSettings)
     bpy.types.VIEW3D_MT_edit_mesh.append(menu)
     shortcuts.register()
+    status.register()
 
 
 def unregister():
@@ -45,7 +46,8 @@ def unregister():
     import importlib
     import sys
     from .ui.menus import menu
-    from .ui import shortcuts
+    from .ui import shortcuts, status
+    status.unregister()
     shortcuts.unregister()
     del bpy.types.WindowManager.ngon_brush
     bpy.types.VIEW3D_MT_edit_mesh.remove(menu)

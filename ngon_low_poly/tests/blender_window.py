@@ -29,6 +29,20 @@ def scenario():
     yield
     print("Category",region.active_panel_category,flush=True)
     assert region.active_panel_category == 'Planar Modeling'
+    from ngon_low_poly.ui import status
+    assert (6, 0) in status._cached.values(), status._cached
+    vertex = next(iter(bm.verts))
+    vertex.co.z += .3
+    bm.normal_update()
+    bmesh.update_edit_mesh(bpy.context.edit_object.data)
+    yield
+    assert (6, 1) in status._cached.values(), status._cached
+    vertex.co.z -= .3
+    bm.normal_update()
+    bmesh.update_edit_mesh(bpy.context.edit_object.data)
+    yield
+    assert (6, 0) in status._cached.values(), status._cached
+    print("Status redraw passed",flush=True)
     def send(key, value='PRESS', dx=0):
         window.event_simulate(type=key,value=value,x=area.x+area.width//2+dx,y=area.y+area.height//2)
     send('MOUSEMOVE','NOTHING')
@@ -49,6 +63,44 @@ def scenario():
             assert bpy.ops.mesh.ngon_brush('INVOKE_DEFAULT', variation=True) == {'RUNNING_MODAL'}
     def coords():
         return sorted(tuple(v.co) for v in bm.verts)
+    original = coords()
+    cube = {v: v.co.copy() for v in bm.verts}
+    with bpy.context.temp_override(window=window,area=area,region=viewport):
+        bpy.ops.mesh.select_mode(type='EDGE')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        next(iter(bm.edges)).select_set(True)
+    for finish in ('ESC', 'RET'):
+        send('MOUSEMOVE','NOTHING')
+        yield
+        for step in range(3):
+            send('G')
+            send('G','RELEASE')
+            yield
+            assert coords() == original, step
+            send('MOUSEMOVE','NOTHING',30*(step+1))
+            yield
+            assert coords() != original, step
+        moved = sorted(tuple(v.co) for v in bm.verts if v.select)
+        send(finish)
+        yield
+        assert not any('ngon_move_edge' in o.bl_idname for o in window.modal_operators)
+        if finish == 'ESC':
+            assert coords() == original
+        else:
+            from ngon_low_poly.geometry.constraints import warped
+            assert moved == sorted(tuple(v.co) for v in bm.verts if v.select)
+            assert not any(warped(f) for f in bm.faces)
+    print('Edge G GG GGG passed',flush=True)
+    for v, co in cube.items():
+        v.co = co
+    bm.normal_update()
+    bmesh.update_edit_mesh(bpy.context.edit_object.data)
+    send('MOUSEMOVE','NOTHING')
+    yield
+    with bpy.context.temp_override(window=window,area=area,region=viewport):
+        bpy.ops.mesh.select_mode(type='FACE')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        face.select_set(True)
     original = coords()
     brush()
     send('MOUSEMOVE','NOTHING')
@@ -89,13 +141,43 @@ def scenario():
     yield
     assert first == coords()
     assert not any('ngon_brush' in op.bl_idname for op in window.modal_operators)
+    for presses in (1, 2, 3):
+        with bpy.context.temp_override(window=window,area=area,region=viewport):
+            bpy.ops.mesh.select_all(action='SELECT')
+            bpy.ops.mesh.delete(type='VERT')
+            if presses == 2:
+                bpy.ops.mesh.primitive_torus_add(major_segments=12, minor_segments=8)
+            else:
+                bpy.ops.mesh.primitive_cube_add()
+            bpy.ops.mesh.select_mode(type='EDGE')
+            bpy.ops.mesh.select_all(action='DESELECT')
+            bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
+            next(iter(bm.edges)).select_set(True)
+        before = coords()
+        send('MOUSEMOVE','NOTHING')
+        yield
+        for _ in range(presses):
+            send('G')
+            send('G','RELEASE')
+            yield
+        send('MOUSEMOVE','NOTHING',30)
+        yield
+        assert coords() != before
+        preview = sorted(tuple(v.co) for v in bm.verts if v.select)
+        send('LEFTMOUSE',dx=30)
+        send('LEFTMOUSE','RELEASE',dx=30)
+        yield
+        assert not any('ngon_move_edge' in o.bl_idname for o in window.modal_operators)
+        assert coords() != before
+        assert sorted(tuple(v.co) for v in bm.verts if v.select) == preview
+        print('G'*presses, 'left click passed',flush=True)
     print('Window test passed',flush=True)
 
 steps = scenario()
 def run():
     try:
         next(steps)
-        return .65
+        return .4
     except StopIteration:
         pass
     except Exception:

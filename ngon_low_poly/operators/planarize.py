@@ -16,7 +16,7 @@ def planarize(mesh, indices, preserve):
         v.co = closest_intersection(v.co, constraints)
 
 
-def relax_planes(mesh, indices, preserve):
+def relax_planes(mesh, indices, preserve, pinned=()):
     """Alternate best-fit polygon planes and shared corner corrections."""
     import numpy as np
 
@@ -33,7 +33,11 @@ def relax_planes(mesh, indices, preserve):
     allowed = np.tile(np.eye(3), (len(points), 1, 1))
     if preserve:
         for i, v in enumerate(vertices):
-            fixed = [tuple(f.normal) for f in v.link_faces if f not in selected]
+            if v in pinned:
+                allowed[i] = 0
+                continue
+            fixed = [tuple(f.normal) for f in v.link_faces if f not in selected
+                     and (not pinned or len(f.verts) > 3)]
             if fixed:
                 _, singular, axes = np.linalg.svd(fixed, full_matrices=False)
                 basis = axes[singular > 1e-7]

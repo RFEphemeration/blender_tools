@@ -118,7 +118,9 @@ class FaceRotationDrag(RotationDrag):
             travel = (min((v.co-p).length for p in self.initial_corners)
                       if self.adaptive else (v.co-self.original[v]).length)
             touching = any(e.calc_length() < tolerance for e in v.link_edges)
-            if touching or travel >= self.travel - tolerance:
+            # A single float angle step near vertical can move a corner
+            # several times farther than the edge contact tolerance.
+            if touching or travel >= self.travel - 4 * tolerance:
                 contacts.append(v.co.copy())
         # Three independent stationary planes already fix the corner.
         if not contacts and abs(self.angle) < 1e-3:
@@ -126,7 +128,15 @@ class FaceRotationDrag(RotationDrag):
                 normals = [self.normals[f] for f in v.link_faces if f != self.face]
                 if any(abs(a.cross(b).dot(c)) > 1e-6 for a,b,c in combinations(normals, 3)):
                     contacts.append(self.original[v].copy())
-        return contacts[0] if len(contacts) == 1 else None
+        if not contacts:
+            return None
+        if len(contacts) > 1:
+            # At a handoff, a whole edge can reach the limit at once.
+            # Either endpoint defines the same pivot line when aligned.
+            axis = Vector(self.axis).normalized()
+            if any((p - contacts[0]).cross(axis).length > tolerance for p in contacts[1:]):
+                return None
+        return contacts[0]
 
     def resolve_amount(self):
         requested = self.angle

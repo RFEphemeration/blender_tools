@@ -1,8 +1,9 @@
 """BMesh edit transactions. Trial copies keep failed edits out of Edit Mode."""
 from math import isfinite
 import bmesh
+from mathutils import Vector
 from .planes import Plane
-from .constraints import plane, fit
+from .constraints import plane, fit, warped
 from .intersections import closest_intersection
 from mathutils.geometry import intersect_line_line_2d
 
@@ -35,8 +36,8 @@ def validate_patch(edges, faces, previous, planar_indices=None):
         if len(f.verts) <= 3:
             continue
         origin = f.verts[0].co
-        if (planar_indices is None or f.index in planar_indices) and any(
-                abs((v.co-origin).dot(n)) > 1e-5 for v in f.verts):
+        bent = any(abs((v.co-origin).dot(n)) > 1e-5 for v in f.verts)
+        if (planar_indices is None or f.index in planar_indices) and bent:
             raise ValueError("Non-planar polygon")
         axis = max(range(3), key=lambda i: abs(n[i]))
         points = [tuple(v.co[i] for i in range(3) if i != axis) for v in f.verts]
@@ -44,16 +45,29 @@ def validate_patch(edges, faces, previous, planar_indices=None):
             for j in range(i+2, len(points)):
                 if i == 0 and j == len(points)-1:
                     continue
-                if intersect_line_line_2d(points[i-1], a, points[j-1], points[j]):
+                hit = intersect_line_line_2d(points[i-1], a, points[j-1], points[j])
+                if hit is not None:
+                    if bent:
+                        # A projected crossing on a warped polygon need
+                        # not be an intersection in object space.
+                        def depth(k):
+                            x, y = points[k-1]
+                            dx, dy = points[k][0]-x, points[k][1]-y
+                            t = ((hit.x-x)*dx + (hit.y-y)*dy) / max(dx*dx + dy*dy, 1e-20)
+                            return f.verts[k-1].co.lerp(f.verts[k].co, t)[axis]
+                        if abs(depth(i)-depth(j)) > 1e-5:
+                            continue
                     raise ValueError("Self-crossing polygon")
 
 
-def checked(bm, edit, local=False, planar_indices=None):
+def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=False):
     characteristic = len(bm.verts) - len(bm.edges) + len(bm.faces)
     old = {f: f.normal.copy() for f in bm.faces}
     if local:
         positions = {v: v.co.copy() for v in bm.verts}
         boundaries = {f: tuple(f.verts) for f in bm.faces}
+        if allow_existing_warp:
+            twisted = {f for f in bm.faces if warped(f)}
     edit(bm)
     index_mesh(bm)
     if characteristic != len(bm.verts) - len(bm.edges) + len(bm.faces):
@@ -67,15 +81,19 @@ def checked(bm, edit, local=False, planar_indices=None):
     affected = changed | {v for f in faces for v in f.verts}
     if any(not v.is_manifold for v in affected):
         raise ValueError("Invalid vertex fan after edit")
+    if allow_existing_warp:
+        planar_indices = {f.index for f in faces
+                          if f not in twisted or tuple(f.verts) != boundaries[f]}
     validate_patch({e for f in faces for e in f.edges}, faces, old, planar_indices)
 
 
-def commit(bm, edit, planar_indices=None):
+def commit(bm, edit, planar_indices=None, *, allow_existing_warp=False):
     index_mesh(bm)
     trial = bm.copy()
     try:
         index_mesh(trial)
-        checked(trial, edit, local=True, planar_indices=planar_indices)
+        checked(trial, edit, local=True, planar_indices=planar_indices,
+                allow_existing_warp=allow_existing_warp)
     finally:
         trial.free()
     edit(bm)
@@ -99,6 +117,66 @@ def fit_region(faces, target, strict=False):
 
 def merge(bm, first, second, average, strict=False):
     return merge_faces(bm, bm.faces[first], bm.faces[second], average, strict)
+
+
+def merge_region(bm, indices, active, average, strict=False, local_fit=False):
+    """Dissolve a single disk in one pass, then fit only its surviving rim."""
+    faces = [bm.faces[i] for i in indices]
+    region = set(faces)
+    edges = {e for f in faces for e in f.edges}
+    if any(not e.is_boundary and not (e.is_manifold and e.is_contiguous) for e in edges):
+        raise ValueError("Merge needs manifold edges and consistent face winding")
+    pending = [faces[0]]
+    seen = set(pending)
+    while pending:
+        for e in pending.pop().edges:
+            for f in e.link_faces:
+                if f in region and f not in seen:
+                    seen.add(f)
+                    pending.append(f)
+    if seen != region:
+        raise ValueError("Select one edge-connected region of faces")
+    rim = [e for e in edges if sum(f in region for f in e.link_faces) == 1]
+    boundary = {v for e in rim for v in e.verts}
+    vertices = {v for f in faces for v in f.verts}
+    if (len(boundary) < 3 or len(rim) != len(boundary)
+            or len(vertices) - len(edges) + len(faces) != 1):
+        raise ValueError("Merge needs one outer boundary without holes or pinched corners")
+    pair = len(faces) == 2 and len(edges) - len(rim) == 1
+    if pair and not local_fit:
+        first, second = faces
+        if second.index == active:
+            first, second = second, first
+        return merge_faces(bm, first, second, average, strict)
+    if average:
+        normal = sum((f.normal for f in faces), Vector())
+        if normal.length < 1e-6 * len(faces):
+            raise ValueError("Selected normals cancel out. Choose Active Face")
+        if pair:
+            center = (edges - set(rim)).pop().verts[0].co
+        else:
+            center = sum((v.co for v in sorted(boundary, key=lambda v: v.index)), Vector()) / len(boundary)
+        target = Plane.through(normal, center)
+    else:
+        target = plane(bm.faces[active])
+    result = bmesh.ops.dissolve_faces(bm, faces=faces, use_verts=False)['region']
+    if len(result) != 1 or set(result[0].verts) != boundary:
+        raise ValueError("Unable to form one polygon from the selection")
+    face = result[0]
+    if local_fit:
+        # A twisted neighbor has no single support plane. Constrain only
+        # genuine planar panels and leave the rest of the island untouched.
+        supports = {f: plane(f) for v in boundary for f in v.link_faces
+                    if f != face and len(f.verts) > 3 and not warped(f)}
+        for v in boundary:
+            fixed = [supports[f] for f in v.link_faces if f in supports]
+            v.co = closest_intersection(v.co, [target, *fixed])
+    else:
+        fit_region({face}, target, strict)
+    face.normal_update()
+    if face.normal.dot(Vector(target.normal)) < .99999:
+        raise ValueError("Merge would reverse or collapse the face")
+    return face
 
 
 def merge_faces(bm, a, b, average, strict=False):

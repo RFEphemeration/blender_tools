@@ -26,11 +26,26 @@ in the 3D View sidebar or **Mesh > Planar Modeling**.
 Press N in the viewport and choose **Planar Modeling**. With this tab
 visible, G moves a selected face or edge or slides one corner. R rotates
 a face or edge. **Allow Topology Changes** chooses the adaptive G/R
-variants for faces and edges. M merges two faces or adjacent vertices,
+variants for faces and edges. M merges a connected face selection or adjacent vertices,
 V rips a vertex, Ctrl+X dissolves a vertex or edge and Ctrl+B cuts a
 corner or edge (Ctrl+Shift+B also works). Unsupported selections pass
 through to Blender. Hide the sidebar or switch tabs to get normal key
 behavior back. The add-on removes its keymap entries when disabled.
+
+In Edge Select mode, press G again during a drag to change modes. Each
+switch discards the previous preview and starts from the original mesh.
+
+| Keys | Edge movement |
+| --- | --- |
+| G | Push/pull. Enable **Allow Topology Changes** for edge splits and merges. For multiple edges, push along vertex normals and split warped panels on confirmation when enabled. |
+| GG | Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Movement stops short of the next vertex. |
+| GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
+
+Confirm with Enter or left click. Esc restores the original mesh. After
+a slide or free move the tool holds the moved vertices fixed and tries to flatten
+every face touching them, including faces sharing only one corner. If
+the fit fails, a valid move is kept with a warning. Flipped faces
+and collapsed edges still block confirmation.
 
 Expand **Blender Tools** at the bottom for Blender's native **Make Faces
 Planar**, **Limited Dissolve**, and **Decimate Geometry**. These act on the
@@ -74,12 +89,12 @@ of selected vertices. Press M to switch modes.
 | Translate Face with Topology Changes | Slide one face along its normal through supported vertex splits and edge collapses. |
 | Rotate Face Plane | Select one face. Set an axis and angle. Use the face center or supply a pivot. |
 | Rotate Face with Topology Changes | Select one face. Use the same rotation controls to split corners and cross supported edge and face collapses. |
-| Merge Faces Onto Plane | Select two faces sharing one edge. Choose the active face plane or an average normal through the shared edge. |
+| Merge Faces Onto Plane | Select two or more edge-connected faces with one outer boundary. M replaces them with one planar polygon. |
 | Dissolve Vertex to Plane | Select one interior vertex to replace its fan with one planar polygon. Average uses the mean incident normal through the boundary center. |
 | Dissolve Edge to Plane | Select one shared edge to merge its faces using the same planes as Merge Faces. |
 | Make Faces Planar | Select one or more polygons. Try their original normals first, then jointly adjust incompatible selected planes. |
 | Cut and Slide Face | Select a vertex or edge and move right to slide a new bevel face into the mesh. |
-| Move Edge / Rotate Edge | Select a single crease. The two adjacent planes move together with fixed connectivity. |
+| Move Edge / Rotate Edge | Move an edge shared by two faces or rotate a crease with fixed connectivity. |
 | Move Edge with Topology Changes / Rotate Edge with Topology Changes | Rebuild surrounding corners as the crease moves. |
 | Slide Corner Along Neighbor Planes | Select the face to change, switch to vertex mode and select just one corner. Moving it triangulates the active polygon if needed. |
 | Rip or Merge Corner | For Rip, use the same selection at a closed corner with four or more edges. For Merge, select two adjacent vertices, destination last. The weld permits one incident plane to change. |
@@ -105,9 +120,18 @@ For example, moving the top of a tapered box upward should extend the sloping
 side edges and change the size of the top face. The side faces keep their
 original slopes.
 
+Merge removes interior edges and vertices in one operation. **Active Face**
+uses the plane of the last selected face. **Average** gives each face normal
+equal weight and needs no active face. For two faces sharing one edge, the
+plane passes through that edge. Larger selections use the mean position
+of the boundary vertices. A single polygon cannot represent holes,
+disconnected regions or a pinched boundary.
+
 Merge and dissolve try to preserve all neighboring planes first. If those
 constraints conflict, adjacent triangles can tilt. Enable **Lock Neighbor
 Normals** to cancel instead. Active mode needs an incident active face.
+With the lock off, Merge can also leave already warped neighbors warped.
+The merged face and previously planar neighbors must remain planar.
 
 ### Repairing twisted polygons
 
@@ -151,8 +175,10 @@ Dragging clamps to the limit. Numeric edits beyond it are rejected.
 
 When one corner reaches a limit during center-based face rotation, the
 header shows **corner locked**. The plane pivots through that corner so
-the other corners can keep moving. Drag back to release it. Multiple
-simultaneous contacts, a second obstruction or an explicit custom pivot
+the other corners can keep moving. When two corners reach the limit
+together along the rotation axis, the face pivots around their shared
+line. Drag back to release the lock. Incompatible contacts, a second
+obstruction or an explicit custom pivot
 can still stop the tilt. The topology-changing version first tries to
 resolve a collapse by rebuilding the face.
 
@@ -198,8 +224,12 @@ Select one edge between two non-coplanar faces. The two supporting planes
 move as a pair, preserving their angle. Other corners of those faces can
 move too. The remaining face planes stay fixed.
 
-- **Move Edge** uses horizontal motion along the bisector of the adjacent
-  normals. Press X, Y or Z for a local direction or D for the bisector.
+- **Move Edge** pulls an edge out or pushes it in as you drag right or
+  left. Both faces tilt around their far sides. Try a flat seam to create
+  a ridge or valley. In fixed mode, if only triangles meet the endpoints, those triangles
+  flex while all other vertices stay fixed. Press **P** on a crease to
+  toggle the old parallel move that keeps both normals.
+  Press X, Y or Z for a local direction or D for the bisector of the normals.
   Moving parallel to the edge does not change its supporting planes.
 - **Rotate Edge** tilts the edge about its midpoint. Move the cursor across
   the edge to tilt it. X, Y and Z switch to fixed local rotation axes.
@@ -207,6 +237,11 @@ move too. The remaining face planes stay fixed.
 - The **with Topology Changes** variants allow corner splits and supported
   collapses while keeping the chosen edge. The same island rebuilding and
   attribute limitations as adaptive face rotation apply.
+  Enable **Allow Topology Changes** for **G** in the Planar Modeling tab.
+  An inward move can cross successive faces on a closed mesh while the
+  selected crease survives. If surrounding
+  planes block the move, the tool can triangulate panels that would warp.
+  This local fallback does not detect collisions with distant surfaces.
 
 ## Sculpt Brushes
 
@@ -360,6 +395,15 @@ Run from the repository root with Blender on your PATH.
 python -m unittest discover -s ngon_low_poly/tests
 python build.py
 blender -b --factory-startup --python-exit-code 1 --python ngon_low_poly/tests/blender_smoke.py -- dist/ngon_low_poly.zip
+```
+
+The mesh in `test_geometry/complex_edge.blend` retains the original edge
+selection and 31 vertices from `blocked edge move.blend`. Eight of the
+original 16 warped faces have been flattened. Both scripts use copies.
+
+```sh
+blender -b --factory-startup test_geometry/complex_edge.blend --python-exit-code 1 --python ngon_low_poly/tests/blender_blocked_edge.py
+blender -b --factory-startup test_geometry/complex_edge.blend --python-exit-code 1 --python ngon_low_poly/tests/blender_region_merge.py
 ```
 
 ## Future exploration — normal palettes

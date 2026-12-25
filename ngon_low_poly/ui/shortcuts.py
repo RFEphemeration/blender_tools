@@ -31,7 +31,10 @@ def command(action, bm, adaptive):
     nf = sum(f.select for f in bm.faces)
     edge = ne == 1 and nv == 2
     if action in {'MOVE', 'ROTATE'}:
-        if nf == 1:
+        if action == 'MOVE' and ne and 'EDGE' in bm.select_mode and nv == len(
+                {v for e in bm.edges if e.select for v in e.verts}):
+            op = 'ngon_move_edge'
+        elif nf == 1:
             op = 'ngon_translate' if action == 'MOVE' else 'ngon_rotate'
         elif edge:
             op = 'ngon_move_edge' if action == 'MOVE' else 'ngon_rotate_edge'
@@ -47,7 +50,7 @@ def command(action, bm, adaptive):
             return 'ngon_dissolve_edge'
         if nv == 1:
             return 'ngon_dissolve_vertex'
-    if action == 'MERGE' and nf == 2:
+    if action == 'MERGE' and nf >= 2:
         return 'ngon_merge'
     if (action == 'RIP' and nv == 1) or (action == 'MERGE' and edge):
         return 'vertex_rip_merge_keep_normals'

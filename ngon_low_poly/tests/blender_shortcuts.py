@@ -47,6 +47,18 @@ for kind, seq, commands in [
         assert 'planar_shortcut' in getattr(bpy.ops.mesh,name).get_rna_type().properties
         if kind != 'VERT' and action in ('MOVE','ROTATE'):
             assert ui.command(action,bm,True) == name + '_topology'
+bpy.ops.mesh.select_mode(type='EDGE')
+bpy.ops.mesh.select_all(action='DESELECT')
+bm.edges.ensure_lookup_table()
+for edge in bm.edges[:2]:
+    edge.select_set(True)
+assert ui.command('MOVE',bm,True) == 'ngon_move_edge_topology'
+bpy.ops.mesh.select_mode(type='FACE')
+bpy.ops.mesh.select_all(action='DESELECT')
+bm.faces.ensure_lookup_table()
+for face in bm.faces[:3]:
+    face.select_set(True)
+assert ui.command('MERGE',bm,True) == 'ngon_merge'
 km = ui.bindings[0][0]
 addon.unregister()
 assert not any(i.idname == 'mesh.ngon_shortcut' for i in km.keymap_items)

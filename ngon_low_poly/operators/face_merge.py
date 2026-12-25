@@ -1,6 +1,7 @@
 import bpy
-from .common import MeshEdit, selected
-from ..geometry.topology import commit, merge
+from .common import MeshEdit
+from ..geometry.constraints import warped
+from ..geometry.topology import commit, merge_region
 
 
 class FaceMerge(MeshEdit, bpy.types.Operator):
@@ -10,17 +11,22 @@ class FaceMerge(MeshEdit, bpy.types.Operator):
     mode: bpy.props.EnumProperty(name="Normal", items=[
         ('ACTIVE', "Active Face", ""), ('AVERAGE', "Average", "")], default='AVERAGE')
     strict: bpy.props.BoolProperty(name="Lock Neighbor Normals", default=False,
-        description="Cancel instead of allowing neighboring triangles to change orientation")
+        description="Keep neighboring planes fixed, including those of triangles and warped faces")
 
     def apply_edit(self, bm):
-        faces = selected(bm, 2)
-        if bm.faces.active not in faces:
+        indices = [f.index for f in bm.faces if f.select]
+        if len(indices) < 2:
+            raise ValueError("Select at least two connected faces")
+        active = bm.faces.active.index if bm.faces.active else None
+        if self.mode == 'ACTIVE' and active not in indices:
             raise ValueError("Make one selected face active")
-        a = bm.faces.active
-        faces.remove(a)
-        i, j = a.index, faces[0].index
-        def edit(mesh):
-            face = merge(mesh, i, j, self.mode == 'AVERAGE', self.strict)
+        def edit(mesh, local_fit=False):
+            face = merge_region(mesh, indices, active, self.mode == 'AVERAGE', self.strict, local_fit)
             face.select_set(True)
             mesh.faces.active = face
-        commit(bm, edit)
+        try:
+            commit(bm, edit)
+        except ValueError:
+            if self.strict or not any(warped(f) for f in bm.faces if not f.select):
+                raise
+            commit(bm, lambda m: edit(m, True), allow_existing_warp=True)

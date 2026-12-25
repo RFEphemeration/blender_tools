@@ -40,7 +40,7 @@ class IslandSession:
         self.solid = None
         self.closed = all(e.is_manifold for e in self.edges)
 
-    def build(self, points, faces, target, overrides=None):
+    def build(self, points, faces, target, overrides=None, *, local=False):
         supports = {}
         for i in faces:
             original = i[0] if isinstance(i, tuple) else i
@@ -48,7 +48,7 @@ class IslandSession:
                            else self.planes[self.source(original)])
         if overrides:
             supports.update(overrides)
-        if self.warped:
+        if self.warped and not local:
             # A clipped point on a twisted quad's boundary may miss the
             # original median plane. Reconcile all incident supports at once.
             constraints = [[] for _ in points]
@@ -72,7 +72,10 @@ class IslandSession:
             if any(not v.is_manifold for v in verts) or (self.closed and
                     any(not e.is_manifold for e in edges)):
                 raise ValueError("Invalid corner fan")
-            validate_patch(edges, new.values(), {})
+            # A local endpoint edit copies all other polygons unchanged.
+            # Don't project or reject unrelated pre-existing warped faces.
+            changed = [new[k] for k in overrides] if local else new.values()
+            validate_patch(edges, changed, {})
             return verts, new
         except Exception:
             self.delete(verts)
