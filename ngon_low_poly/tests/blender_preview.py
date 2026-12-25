@@ -4,6 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 import bpy
 import bmesh
+from mathutils import Matrix, Vector
+from math import atan
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ngon_low_poly as addon
@@ -79,4 +81,30 @@ for cls in addon.classes:
             assert state() == before, name
     print(name, 'preview passed')
     bpy.ops.object.mode_set(mode='OBJECT')
+# Sweep one pixel either side of an edge-on face's projected normal.
+for cls in addon.classes:
+    if getattr(cls, 'bl_idname', '') not in {'mesh.ngon_rotate', 'mesh.ngon_rotate_topology'}:
+        continue
+    tool = type('Tool', cls.__bases__[:-1], {})()
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=2)
+    bm.normal_update()
+    tool.face = max(bm.faces, key=lambda f: f.normal.x)
+    tool.capture_geometry()
+    tool.axis_name, tool.use_center = 'D', True
+    tool.origin, tool.to_local = Vector((0, 0)), Matrix.Identity(3)
+    def tilt(x, y):
+        tool.handle_motion(NS(type='MOUSEMOVE', mouse_x=x, mouse_y=y, shift=False))
+        return tool.target(tool.face)
+    first = tilt(220, -1)
+    assert 0 < tool.angle < .02
+    assert tilt(220, 0).normal == (1, 0, 0)
+    assert (Vector(first.normal) - Vector(tilt(220, 1).normal)).length < .04
+    tilt(0, 220)
+    assert abs(tool.angle - atan(1)) < 1e-6
+    for v in tool.face.verts:
+        v.co.x += .25
+    assert tilt(220, -1) == first
+    bm.free()
+    print(cls.bl_idname, 'stable tilt passed')
 addon.unregister()

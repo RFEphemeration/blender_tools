@@ -98,7 +98,10 @@ def fit_region(faces, target, strict=False):
 
 
 def merge(bm, first, second, average, strict=False):
-    a, b = bm.faces[first], bm.faces[second]
+    return merge_faces(bm, bm.faces[first], bm.faces[second], average, strict)
+
+
+def merge_faces(bm, a, b, average, strict=False):
     shared = set(a.edges).intersection(b.edges)
     if len(shared) != 1:
         raise ValueError("Faces must share one edge")

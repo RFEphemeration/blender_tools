@@ -115,6 +115,11 @@ def test_drag(cls):
     tool.modal(ctx, event('MOUSEMOVE', 50))
     assert before != [v.co for v in bm.verts]
     if cls.bl_idname == 'mesh.ngon_rotate_topology':
+        tool.modal(ctx, event('MOUSEMOVE', 3300, y=3300))
+        assert tool.anchor is not None and not tool.limited, (tool.angle,tool.anchor)
+        assert max(v.co.z for v in bm.verts if not v.hide) <= 21.0001
+        tool.modal(ctx, event('MOUSEMOVE', 10))
+        assert tool.anchor is None
         tool.modal(ctx, event('MOUSEMOVE', 10000))
         assert tool.limited
         assert 20.99 < max(v.co.z for v in bm.verts if not v.hide) <= 21.00001
@@ -143,7 +148,16 @@ def test_drag(cls):
         assert abs(bm.faces.active.calc_center_median().z - 1.05) < 1e-5
     else:
         assert bm.faces.active.normal.x > .1
+        tool.modal(ctx, event('MOUSEMOVE', 270, y=270))
+        assert tool.anchor is not None and not tool.limited, (tool.angle,tool.anchor)
+        pinned = tool.anchor.copy()
+        high = max(v.co.z for v in bm.verts)
+        tool.modal(ctx, event('MOUSEMOVE', 330, y=330))
+        assert min((v.co-pinned).length for v in bm.faces.active.verts) < 1e-5
+        assert max(v.co.z for v in bm.verts) > high + .5
+        assert abs(max(v.co.z for v in bm.verts) - 5) < 1e-4
         tool.modal(ctx, event('MOUSEMOVE', y=100))
+        assert tool.anchor is None
         assert bm.faces.active.normal.y > .4
         tool.modal(ctx, event('MOUSEMOVE'))
         assert before == [v.co for v in bm.verts]
@@ -182,6 +196,12 @@ def test_drag(cls):
 test_drag(addon.operators.face_translate.FaceTranslate)
 test_drag(addon.operators.face_rotate.FaceRotate)
 test_drag(addon.operators.face_rotate_topology.FaceRotateTopology)
+
+from math import atan, sqrt
+for rotate, slope, expected in ((ops.ngon_rotate, 1.5, 5), (ops.ngon_rotate_topology, 15, 21)):
+    bm = setup()
+    assert rotate(axis=(-1,1,0), angle=atan(slope*sqrt(2))) == {'FINISHED'}
+    assert abs(max(v.co.z for v in mesh().verts) - expected) < .002, (slope, max(v.co.z for v in bm.verts))
 test_drag(addon.operators.slide_cut.SlideCut)
 
 

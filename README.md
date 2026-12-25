@@ -77,7 +77,7 @@ of selected vertices. Press M to switch modes.
 | Merge Faces Onto Plane | Select two faces sharing one edge. Choose the active face plane or an average normal through the shared edge. |
 | Dissolve Vertex to Plane | Select one interior vertex to replace its fan with one planar polygon. Average uses the mean incident normal through the boundary center. |
 | Dissolve Edge to Plane | Select one shared edge to merge its faces using the same planes as Merge Faces. |
-| Make Faces Planar | Select one or more polygons. Fit each to a plane through its vertex average using its current face normal. |
+| Make Faces Planar | Select one or more polygons. Try their original normals first, then jointly adjust incompatible selected planes. |
 | Cut and Slide Face | Select a vertex or edge and move right to slide a new bevel face into the mesh. |
 | Move Edge / Rotate Edge | Select a single crease. The two adjacent planes move together with fixed connectivity. |
 | Move Edge with Topology Changes / Rotate Edge with Topology Changes | Rebuild surrounding corners as the crease moves. |
@@ -118,8 +118,15 @@ Select the affected polygons and run **Make Faces Planar**. By default,
 **Preserve Neighbor Planes** solves the shared corners simultaneously. This
 can move vertices beyond the selection when adjacent polygons are also
 twisted. Turn it off to constrain only the selected polygons. This can
-change the shape and planarity of adjacent faces. If several selected
-planes have no common intersection, try projecting one face at a time.
+change the shape and planarity of adjacent faces.
+
+If the original planes conflict or the exact fit produces an invalid polygon,
+the tool iteratively fits planes to selected n-gons and averages the corrections
+at shared vertices. Selected triangles can tilt because they are already
+planar. With **Preserve Neighbor Planes** enabled, corrections stay parallel
+to incident unselected planes. If those constraints leave no room to move,
+expand the selection or disable the option. The fallback keeps connectivity
+and rejects results that fail planarity or face validation.
 
 Face and edge transforms also reconcile twisted neighbors automatically.
 Fixed-connectivity edits follow connected twisted polygons until they reach
@@ -141,6 +148,13 @@ to bring the wall back. Both rotation tools limit corner travel to ten
 times the original face's longest edge to avoid runaway intersections.
 Rebuilt corners on the moving face use the nearest original face vertex.
 Dragging clamps to the limit. Numeric edits beyond it are rejected.
+
+When one corner reaches a limit during center-based face rotation, the
+header shows **corner locked**. The plane pivots through that corner so
+the other corners can keep moving. Drag back to release it. Multiple
+simultaneous contacts, a second obstruction or an explicit custom pivot
+can still stop the tilt. The topology-changing version first tries to
+resolve a collapse by rebuilding the face.
 
 Concave and open islands use a local solver. At a mixed corner, the solver
 can split the cyclic fan of faces into groups of three intersecting planes.
@@ -194,9 +208,62 @@ move too. The remaining face planes stay fixed.
   collapses while keeping the chosen edge. The same island rebuilding and
   attribute limitations as adaptive face rotation apply.
 
+## Sculpt Brushes
+
+In Edit Mode open **N → Planar Modeling → Sculpt Brushes**. Both brushes
+paint on the active object's surface regardless of selection. Drag with
+the left mouse button to paint. Blue marks the affected faces. Release
+to rebuild the preview. Add more strokes or Shift-drag to erase. All
+strokes in one session share the same original mesh, so painting the
+same spot twice does not progressively degrade it.
+
+- **Simplify** reduces local geometry. The three sliders specify fractions
+  of the starting vertex, face and distinct normal counts inside the patch.
+  Try 0.75, 0.60 and 0.60 on a dense curved mesh.
+- **Facets** triangulates the painted region, displaces interior vertices
+  along their normals using seeded noise, then simplifies and merges nearby
+  planes. If the patch has no free vertices, the brush adds interior
+  points. Ratios refer to the randomized triangles before reduction.
+  Try painting one side of a cube and pressing N to compare variations.
+
+| Input | Action |
+| --- | --- |
+| F, then wheel | Resize the brush in pixels (default wheel action) |
+| 1, 2 or 3, then wheel | Adjust vertex, face or direction ratio |
+| 4, then wheel | Adjust the maximum angle between faces considered for merging |
+| 5, then wheel or Ctrl+wheel | Adjust Facets noise as a fraction of local edge length |
+| N / Shift+N or right / left arrow | Next / previous Facets seed |
+| Tab | Compare the original and the preview |
+| Ctrl+Z | Remove the last painted stroke, up to 16 strokes |
+| Enter | Apply the preview as one undoable edit, even when viewing the original |
+| Esc or right-click | Discard all strokes |
+
+The header shows local vertices, faces and directions as V, F and N.
+The brush follows connected faces near the hit point and stops at seams,
+sharp edges and material boundaries. The unpainted rim stays fixed.
+Noise falls off toward the cursor radius. Merging is restricted by angle
+and planarity, so the requested ratios may not all be achievable. The
+brush does not check for collisions with distant geometry. Reduce noise
+or erase part of the stroke if validation rejects a preview.
+
 ## Simplifying a mesh
 
 The simplifier has three targets for the whole mesh.
+
+To halve the vertex count, choose **Ratio** for vertices and enter **0.5**.
+Use **Maximum Edits** in Count mode at **0** for an automatic budget
+(the number of vertices to remove, with a minimum of five edits). Leave
+**Batch Size** at 256. A positive edit budget is a hard cap on the number
+of edits, even when applying several at once.
+
+Choose **Count** or **Ratio** separately for each target. Ratios specify
+the fraction to retain from the original mesh. For example, 0.5 targets
+half the starting count, rounded to the nearest whole number. The direction
+baseline uses the current normal tolerance. Counts have a minimum of three
+vertices, one face and one direction. Use a face **Count** of zero to
+disable that target. The edit budget also accepts a ratio, measured against
+the initial vertex count with a minimum of one edit. The preview displays
+resolved counts and the result, which can stop short of the targets.
 
 - **Vertex count** controls geometric complexity.
 - **Target Faces** enables face reduction when greater than zero. The
@@ -227,12 +294,19 @@ a working copy. It replaces the mesh only if the final score improves
 on the original. Vertex reduction alone can increase face count in this
 case. Set a face target when retaining larger polygons matters.
 
-Each step tries edge collapses, adjacent face merges and alignment of
-groups of similarly oriented faces to another existing direction. The
-score adds the fractional excess above each target and a weighted penalty
-for vertex displacement. The best strictly improving edit wins. The search
-stops on reaching both targets, exhausting the step budget or finding no
-improvement. Results are reported in Blender's status message.
+Batch mode compares longer sequences of edge collapses for substantial
+vertex reductions. One strategy follows strips across quads and flat
+triangle pairs. Another prioritizes short edges in low-curvature areas
+and can triangulate polygons. The score combines fractional excess above
+each target with a weighted penalty for vertex displacement.
+
+The remaining search tests batches of independent collapses, face merges
+and normal alignments. It can accept the first improving batch and retry
+smaller groups when a proposal fails. Retries are bounded on larger meshes.
+Use **Batch Size 1** for the slower exhaustive single-edit search. The
+search stops when the targets are met, the budget runs out or it finds
+no improvement. A vertex reduction can consume the entire budget before
+the normal and face targets are reached.
 
 Direction counting groups faces within the angular tolerance of a
 representative, starting with the largest faces. Changing tolerance can
@@ -243,8 +317,8 @@ an artistic and technical question.
 
 ### Limits
 
-- Use small meshes. The search runs synchronously and tests candidates on
-  full mesh copies. Larger meshes can stall the interface.
+- The search runs synchronously. Large inputs, very small batches and
+  long searches can stall the interface.
 - Use planar, consistently wound surfaces without loose elements, hidden
   vertices or shape keys. Open boundaries are allowed. Planarity tolerance
   is 0.00001 local units. Very small or very large meshes may need rescaling.

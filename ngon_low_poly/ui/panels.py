@@ -32,6 +32,31 @@ class NGON_PT_tools(bpy.types.Panel):
                 col.operator("mesh."+name, text=label)
 
 
+class NGON_PT_brush(bpy.types.Panel):
+    bl_label = "Sculpt Brushes"
+    bl_parent_id = "NGON_PT_tools"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = CATEGORY
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator_context = 'INVOKE_DEFAULT'
+        settings = context.window_manager.ngon_brush
+        row = layout.row(align=True)
+        row.operator("mesh.ngon_brush", text="Simplify").variation = False
+        row.operator("mesh.ngon_brush", text="Facets").variation = True
+        layout.prop(settings, "radius")
+        layout.label(text="Target ratios")
+        col = layout.column(align=True)
+        for key in ('vertex_ratio', 'face_ratio', 'normal_ratio'):
+            col.prop(settings, key, slider=True)
+        layout.prop(settings, "merge_angle")
+        layout.label(text="Facet variations")
+        layout.prop(settings, "noise", slider=True)
+        layout.prop(settings, "seed")
+
+
 class NGON_PT_native(bpy.types.Panel):
     bl_label = "Blender Tools"
     bl_parent_id = "NGON_PT_tools"

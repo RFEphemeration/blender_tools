@@ -3,7 +3,7 @@ from itertools import combinations
 from math import dist
 import bpy
 from mathutils.kdtree import KDTree
-from .face_rotate import RotationDrag
+from .face_rotate import RotationDrag, FaceRotationDrag
 from .face_translate import TranslationDrag
 from ..geometry.slide import clip_slide
 from .common import selected
@@ -63,7 +63,8 @@ class RotationSession(IslandSession):
         return self.build(points, faces, target)
 
 
-class FaceRotateTopology(IslandPreview, RotationDrag, bpy.types.Operator):
+class FaceRotateTopology(IslandPreview, FaceRotationDrag, bpy.types.Operator):
+    adaptive = True
     bl_idname = "mesh.ngon_rotate_topology"
     bl_label = "Rotate Face with Topology Changes"
     bl_description = "Tilt a face and rebuild corner intersections as the supporting planes change"
@@ -72,12 +73,20 @@ class FaceRotateTopology(IslandPreview, RotationDrag, bpy.types.Operator):
         face, = selected(bm, 1)
         if not self.angle:
             return
-        session = RotationSession(bm, face)
+        self.bm, self.face = bm, face
+        self.capture_geometry()
+        self.session = RotationSession(bm, face)
+        self.result = None
         try:
-            session.show(session.generate(self.target(face)))
-            session.finish()
+            self.resolve_amount()
+            if self.limited:
+                if self.result:
+                    self.session.delete(self.result[0])
+                raise ValueError("Rotation exceeds the available travel")
+            self.session.show(self.result)
+            self.session.finish()
         except (ValueError, RuntimeError):
-            session.restore()
+            self.session.restore()
             raise
 
     def begin_drag(self, context):

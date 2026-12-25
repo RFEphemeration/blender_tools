@@ -21,18 +21,21 @@ def register():
     from .operators.vertex_slide import VertexSlide
     from .operators.vertex_rip_merge import VertexRipMerge
     from .operators.simplify import Simplify
+    from .operators.brush import BrushSettings, PlanarBrush
     from .ui.menus import NGON_MT_tools, menu
-    from .ui.panels import NGON_PT_tools, NGON_PT_native
+    from .ui.panels import NGON_PT_tools, NGON_PT_native, NGON_PT_brush
     from .ui import shortcuts
 
     global classes
     classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
                EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, MakePlanar,
                DissolveVertex, DissolveEdge, SlideCut, VertexSlide,
-               VertexRipMerge, Simplify, NGON_MT_tools, NGON_PT_tools, NGON_PT_native,
+               VertexRipMerge, Simplify, BrushSettings, PlanarBrush, NGON_MT_tools, NGON_PT_tools,
+               NGON_PT_brush, NGON_PT_native,
                shortcuts.PlanarShortcut)
     for cls in classes:
         bpy.utils.register_class(cls)
+    bpy.types.WindowManager.ngon_brush = bpy.props.PointerProperty(type=BrushSettings)
     bpy.types.VIEW3D_MT_edit_mesh.append(menu)
     shortcuts.register()
 
@@ -44,6 +47,7 @@ def unregister():
     from .ui.menus import menu
     from .ui import shortcuts
     shortcuts.unregister()
+    del bpy.types.WindowManager.ngon_brush
     bpy.types.VIEW3D_MT_edit_mesh.remove(menu)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

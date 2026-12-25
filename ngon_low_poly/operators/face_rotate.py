@@ -1,8 +1,11 @@
 from math import atan, radians, degrees
+from itertools import combinations
 import bpy
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 from .interactive import PlaneDrag
+from .common import selected
+from ..geometry.planes import Plane
 from ..geometry.constraints import plane, rotation_limit
 
 
@@ -66,6 +69,10 @@ class RotationDrag(PlaneDrag):
             self.pixels = 0.0
         else:
             self.axis = tuple(axis.normalized())
+            # Near an edge-on view the projected drag can cross zero
+            # in one pixel. Fade the tilt continuously through that line.
+            t = min(1.0, 2.0 * axis.length / direction.length)
+            self.pixels *= t * (2.0 - t)
         self.angle = atan(self.pixels / 220.0)
         return True
 
@@ -77,11 +84,105 @@ class RotationDrag(PlaneDrag):
             return f"Dynamic tilt {degrees(self.angle):.2f}°"
         return f"Rotate local {self.axis_name} {degrees(self.angle):+.2f}°"
 
+class FaceRotationDrag(RotationDrag):
+    """Recompute the first contact from the input mesh on every drag."""
+    adaptive = False
+
+    def capture_geometry(self):
+        super().capture_geometry()
+        self.initial_center = self.face.calc_center_median()
+        self.initial_plane = plane(self.face)
+        self.initial_corners = [self.original[v] for v in self.face.verts]
+        self.travel = self.travel_limit(self.face)
+        self.anchor = None
+
+    def drag_center(self):
+        return self.initial_center
+
     def target(self, face):
-        pivot = face.calc_center_median() if self.use_center else self.pivot
-        return plane(face).rotated(self.axis, pivot, self.angle)
+        pivot = self.initial_center if self.use_center else self.pivot
+        rotated = self.initial_plane.rotated(self.axis, pivot, self.angle)
+        if self.anchor is not None:
+            return Plane.through(rotated.normal, self.anchor)
+        return rotated
+
+    def readout(self):
+        return RotationDrag.readout(self) + ("  (corner locked)" if self.anchor is not None else "")
+
+    def contact(self):
+        # A topology preview contains a separate, newly built active face.
+        face = self.result[1][0] if self.adaptive and self.result else self.face
+        tolerance = max(4e-6, self.travel * 1e-6)
+        contacts = []
+        for v in face.verts:
+            travel = (min((v.co-p).length for p in self.initial_corners)
+                      if self.adaptive else (v.co-self.original[v]).length)
+            touching = any(e.calc_length() < tolerance for e in v.link_edges)
+            if touching or travel >= self.travel - tolerance:
+                contacts.append(v.co.copy())
+        # Three independent stationary planes already fix the corner.
+        if not contacts and abs(self.angle) < 1e-3:
+            for v in self.face.verts:
+                normals = [self.normals[f] for f in v.link_faces if f != self.face]
+                if any(abs(a.cross(b).dot(c)) > 1e-6 for a,b,c in combinations(normals, 3)):
+                    contacts.append(self.original[v].copy())
+        return contacts[0] if len(contacts) == 1 else None
+
+    def resolve_amount(self):
+        requested = self.angle
+        self.anchor = None
+        PlaneDrag.resolve_amount(self)
+        if not self.limited or not self.use_center:
+            return
+        anchor = self.contact()
+        if anchor is None:
+            return
+        first = self.angle
+        if abs(first) > 1e-3 and min((anchor-p).length for p in self.initial_corners) < self.travel * .999:
+            # Stay slightly inside the valid side so rounding a
+            # nearly collapsed edge to Blender floats won't flip a face.
+            if self.try_amount(first * .999995):
+                face = self.result[1][0] if self.adaptive else self.face
+                anchor = min(face.verts, key=lambda v: (v.co-anchor).length).co.copy()
+        self.anchor = anchor
+
+        def pinned(angle):
+            if not self.try_amount(angle):
+                return False
+            face = self.result[1][0] if self.adaptive else self.face
+            return any((v.co-anchor).length < max(1e-5, self.travel*1e-6)
+                       for v in face.verts)
+
+        if pinned(requested):
+            self.limited = False
+            self.error = ""
+            return
+        # Stop at the next constraint, never restart at zero around the
+        # shifted pivot. That would change the original face's position.
+        good, bad = first, requested
+        for _ in range(20):
+            mid = (good + bad) / 2
+            if pinned(mid):
+                good = mid
+            else:
+                bad = mid
+        if good == first or not pinned(good):
+            self.anchor = None
+            self.try_amount(first)
+        else:
+            self.error = ""
+
+    def apply_edit(self, bm):
+        # Numeric input and redo use exactly the same contact search.
+        self.bm = bm
+        self.face, = selected(bm, 1)
+        self.capture_geometry()
+        self.resolve_amount()
+        if self.limited:
+            self.restore()
+            raise ValueError("Rotation exceeds the available travel")
 
 
-class FaceRotate(RotationDrag, bpy.types.Operator):
+class FaceRotate(FaceRotationDrag, bpy.types.Operator):
     bl_idname = "mesh.ngon_rotate"
     bl_label = "Rotate Face Plane"

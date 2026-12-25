@@ -42,6 +42,53 @@ def scenario():
     send('ESC')
     yield
     assert len(bm.verts) == 8
+    viewport = next(r for r in area.regions if r.type == 'WINDOW')
+    def brush():
+        with bpy.context.temp_override(window=window,area=area,region=viewport):
+            bpy.context.window_manager.ngon_brush.radius = 24
+            assert bpy.ops.mesh.ngon_brush('INVOKE_DEFAULT', variation=True) == {'RUNNING_MODAL'}
+    def coords():
+        return sorted(tuple(v.co) for v in bm.verts)
+    original = coords()
+    brush()
+    send('MOUSEMOVE','NOTHING')
+    yield
+    send('LEFTMOUSE')
+    yield
+    send('LEFTMOUSE','RELEASE')
+    yield
+    first = coords()
+    print('Brush vertices',len(first),flush=True)
+    assert first != original
+    send('N')
+    yield
+    assert first != coords()
+    send('LEFT_ARROW')
+    yield
+    assert first == coords()
+    send('FIVE')
+    send('WHEELUPMOUSE')
+    yield
+    assert first != coords()
+    send('WHEELDOWNMOUSE')
+    yield
+    assert first == coords()
+    send('TAB')
+    yield
+    assert original == coords()
+    send('TAB')
+    yield
+    send('ESC')
+    yield
+    assert original == coords()
+    brush()
+    send('LEFTMOUSE')
+    send('LEFTMOUSE','RELEASE')
+    yield
+    send('RET')
+    yield
+    assert first == coords()
+    assert not any('ngon_brush' in op.bl_idname for op in window.modal_operators)
     print('Window test passed',flush=True)
 
 steps = scenario()

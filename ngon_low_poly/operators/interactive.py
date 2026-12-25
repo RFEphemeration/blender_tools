@@ -38,9 +38,7 @@ class PlaneDrag(MeshEdit):
             self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
 
-        self.original = {v: v.co.copy() for v in affected_vertices(self.moving_vertices())}
-        self.edges = {e for v in self.original for e in v.link_edges}
-        self.normals = {f: f.normal.copy() for v in self.original for f in v.link_faces}
+        self.capture_geometry()
         self.pixels = 0.0
         self.last_x = event.mouse_x
         self.error = ""
@@ -54,6 +52,11 @@ class PlaneDrag(MeshEdit):
         self.status(context)
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
+
+    def capture_geometry(self):
+        self.original = {v: v.co.copy() for v in affected_vertices(self.moving_vertices())}
+        self.edges = {e for v in self.original for e in v.link_edges}
+        self.normals = {f: f.normal.copy() for v in self.original for f in v.link_faces}
 
     def status(self, context):
         label = self.error or self.readout() + ("  (limit)" if self.limited else "")

@@ -11,6 +11,7 @@ class Goals:
     steps: int
     faces: int = 0
     merge_angle: float = radians(5)
+    batch_size: int = 256
 
     def cost(self, vertices, directions, faces=0):
         return (max(0, vertices-self.vertices)/self.vertices +
