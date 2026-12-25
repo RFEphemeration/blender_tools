@@ -4,6 +4,7 @@ import bmesh
 from mathutils import Vector
 from .planes import Plane
 from .constraints import plane, fit, warped
+from .merge_split import fit_merge_boundary
 from .intersections import closest_intersection
 from mathutils.geometry import intersect_line_line_2d
 
@@ -84,6 +85,12 @@ def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=Fals
     if allow_existing_warp:
         planar_indices = {f.index for f in faces
                           if f not in twisted or tuple(f.verts) != boundaries[f]}
+        # face_split reuses one source face. Its average normal is not
+        # the original normal of that fragment. The merge fit verifies
+        # orientation against each original triangle before splitting.
+        for f in faces & twisted:
+            if tuple(f.verts) != boundaries[f]:
+                old.pop(f, None)
     validate_patch({e for f in faces for e in f.edges}, faces, old, planar_indices)
 
 
@@ -164,13 +171,7 @@ def merge_region(bm, indices, active, average, strict=False, local_fit=False):
         raise ValueError("Unable to form one polygon from the selection")
     face = result[0]
     if local_fit:
-        # A twisted neighbor has no single support plane. Constrain only
-        # genuine planar panels and leave the rest of the island untouched.
-        supports = {f: plane(f) for v in boundary for f in v.link_faces
-                    if f != face and len(f.verts) > 3 and not warped(f)}
-        for v in boundary:
-            fixed = [supports[f] for f in v.link_faces if f in supports]
-            v.co = closest_intersection(v.co, [target, *fixed])
+        fit_merge_boundary(bm, face, target)
     else:
         fit_region({face}, target, strict)
     face.normal_update()

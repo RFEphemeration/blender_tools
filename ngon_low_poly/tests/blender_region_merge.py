@@ -24,12 +24,18 @@ def check(source, indices):
             expected = (sum((f.normal for f in faces), Vector()).normalized()
                         if active is None else bm.faces.active.normal.copy())
             old_flat = [f for f in bm.faces if not f.select and not warped(f)]
+            rim = {v for f in faces for v in f.verts}
+            neighbors = [f for f in bm.faces if not f.select and warped(f)
+                         and not rim.isdisjoint(f.verts)]
+            max_splits = sum(len(f.verts)-3 for f in neighbors)
             settings = SimpleNamespace(mode='AVERAGE' if active is None else 'ACTIVE', strict=False)
             FaceMerge.apply_edit(settings, bm)
             result = bm.faces.active
             assert result.select and not warped(result)
             assert (expected-result.normal).length < 1e-5
-            assert len(bm.faces) == len(source.faces)-len(indices)+1
+            split_count = len(bm.faces) - (len(source.faces)-len(indices)+1)
+            assert 0 <= split_count <= max_splits
+            assert [f for f in bm.faces if f.select] == [result]
             assert all(f.is_valid and not warped(f) for f in old_flat)
             assert all(e.is_manifold for e in bm.edges)
         finally:

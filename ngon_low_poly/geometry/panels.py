@@ -1,0 +1,67 @@
+"""Partition a bent polygon without exposing every tessellation edge."""
+from mathutils.geometry import normal
+
+
+def flat(ring, co):
+    if len(ring) == 3:
+        return True
+    n = normal([co[v] for v in ring])
+    return n.length_squared > 0 and all(abs(n.dot(co[v]-co[ring[0]])) <= 1e-5 for v in ring)
+
+
+def join(a, b):
+    """Splice two oriented boundaries around their shared diagonal."""
+    shared = set(a).intersection(b)
+    if len(shared) != 2:
+        return None
+    for i, v in enumerate(a):
+        if v in shared and a[i-1] in shared:
+            j = b.index(a[i-1])
+            if b[j-1] == v:
+                return (a[i:] + a[:i]) + (b[j:] + b[:j])[1:-1]
+    return None
+
+
+def partition(ring, triangles, co, moving, *, keep_stationary=False, original=None):
+    if flat(ring, co):
+        return [ring]
+    # For a convex panel, isolate the displaced corner(s) with a single
+    # chord if possible. A fan from Blender may instead touch every vertex.
+    starts = [i for i, v in enumerate(ring) if v in moving and ring[i-1] not in moving]
+    if len(starts) == 1:
+        ordered = ring[starts[0]:] + ring[:starts[0]]
+        split = next(i for i, v in enumerate(ordered) if v not in moving)
+        rest = ordered[split:]
+        if len(rest) >= 3:
+            strip = [ordered[-1], *ordered[:split+1]]
+            old = [original[v] if original else v.co for v in ordered]
+            axis = normal(old)
+            convex = all((p-old[i-1]).cross(old[(i+1)%len(old)]-p).dot(axis) > 0
+                         for i, p in enumerate(old))
+            # A convex ear is also safe on a concave polygon when no
+            # other projected vertex lies in the clipped triangle.
+            if split == 1 and not convex:
+                a, b, c = old[-1], old[0], old[1]
+                convex = (b-a).cross(c-b).dot(axis) > 0 and not any(
+                    all((y-x).cross(p-x).dot(axis) >= -1e-8 for x,y in ((a,b),(b,c),(c,a)))
+                    for p in old[2:-1])
+            if (convex and flat(rest, co) and flat(strip, co)
+                    and normal([co[v] for v in strip]).dot(axis) > 0):
+                return [strip, rest]
+
+    # On a concave panel only remove diagonals from the existing tessellation.
+    pieces = []
+    for tri in triangles:
+        part = list(tri)
+        while True:
+            for i, other in enumerate(pieces):
+                combined = join(part, other)
+                if combined and ((keep_stationary and moving.isdisjoint(combined))
+                                 or flat(combined, co)):
+                    part = combined
+                    pieces.pop(i)
+                    break
+            else:
+                break
+        pieces.append(part)
+    return pieces
