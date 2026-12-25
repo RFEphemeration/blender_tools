@@ -1,7 +1,6 @@
 from math import radians
 import bpy
 from .common import MeshEdit
-from ..geometry.topology import index_mesh
 from ..simplification.objective import Goals
 from ..simplification.optimizer import plan
 
@@ -24,7 +23,4 @@ class Simplify(MeshEdit, bpy.types.Operator):
         edits, vertices, directions = plan(bm, Goals(
             self.vertices, self.directions, self.angle, self.preservation, self.steps,
             self.faces, self.merge_angle))
-        for edit in edits:
-            edit(bm)
-            index_mesh(bm)
-        self.report({'INFO'}, f"{len(edits)} edits, {vertices} vertices, {len(bm.faces)} faces, {directions} directions")
+        self.report({'INFO'}, f"{edits} edits, {vertices} vertices, {len(bm.faces)} faces, {directions} directions")

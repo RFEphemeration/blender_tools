@@ -1,14 +1,26 @@
 from .normal_clustering import clusters
 from .candidates import candidates
 from ..geometry.topology import index_mesh, checked, validate
+from ..geometry.constraints import warped
+import bmesh
+
+
+def split_twisted(mesh):
+    faces = [f for f in mesh.faces if warped(f)]
+    bmesh.ops.triangulate(mesh, faces=faces)
 
 
 def plan(bm, goals):
     """Search on copies so an interrupted search leaves the original intact."""
     current = bm.copy()
-    edits = []
+    edits = 0
     try:
         index_mesh(current)
+        original = (len(current.verts), len(current.faces), len(clusters(current.faces, goals.angle)))
+        prepare = any(warped(f) for f in current.faces)
+        if prepare:
+            split_twisted(current)
+            index_mesh(current)
         validate(current, {})
         scale = max(e.calc_length() for e in current.edges)
         closed = all(e.is_manifold for e in current.edges)
@@ -37,15 +49,28 @@ def plan(bm, goals):
                                       len(trial.faces))
                     score = cost + goals.preservation*error
                     if score < best:
-                        best, winner = score, edit
+                        if winner is not None:
+                            winner.free()
+                        best, winner = score, trial
+                        trial = None
                 except (ValueError, RuntimeError):
                     continue
                 finally:
-                    trial.free()
+                    if trial is not None:
+                        trial.free()
             if winner is None:
                 break
-            checked(current, winner)
-            edits.append(winner)
-        return edits, len(current.verts), len(clusters(current.faces, goals.angle))
+            current.free()
+            current = winner
+            edits += 1
+        directions = len(clusters(current.faces, goals.angle))
+        v, f, n = original
+        if not edits or goals.cost(len(current.verts), directions, len(current.faces)) >= goals.cost(v, n, f):
+            return 0, v, n
+        # BMesh copies can enumerate newly allocated edges differently.
+        # Transfer the actual validated winner instead of replaying indices.
+        from ..geometry.transfer import replace_mesh
+        replace_mesh(bm, current)
+        return edits, len(current.verts), directions
     finally:
         current.free()

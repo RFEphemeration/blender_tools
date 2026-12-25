@@ -197,6 +197,11 @@ new normal directions or visible shading breaks.
 
 ### How the search works
 
+When the input includes twisted polygons, the search triangulates them on
+a working copy. It replaces the mesh only if the final score improves
+on the original. Vertex reduction alone can increase face count in this
+case. Set a face target when retaining larger polygons matters.
+
 Each step tries edge collapses, adjacent face merges and alignment of
 groups of similarly oriented faces to another existing direction. The
 score adds the fractional excess above each target and a weighted penalty
