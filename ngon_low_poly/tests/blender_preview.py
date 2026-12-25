@@ -1,0 +1,82 @@
+"""Drive preview callbacks on real Blender edit data with a headless UI adapter."""
+import sys
+from pathlib import Path
+from types import SimpleNamespace as NS
+import bpy
+import bmesh
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import ngon_low_poly as addon
+from ngon_low_poly.geometry.topology import index_mesh
+
+addon.register()
+ops = bpy.ops.mesh
+area = NS(type='VIEW_3D', header_text_set=lambda text: None, tag_redraw=lambda: None)
+wm = NS(invoke_props_dialog=lambda op, width: {'RUNNING_MODAL'}, modal_handler_add=lambda op: None)
+start = NS(ctrl=False, mouse_x=0)
+for cls in addon.classes:
+    name = getattr(cls, 'bl_idname', '')
+    if name not in {'mesh.ngon_merge','mesh.ngon_dissolve_edge','mesh.ngon_dissolve_vertex',
+                    'mesh.ngon_make_planar','mesh.ngon_simplify','mesh.move_keep_normals',
+                    'mesh.vertex_rip_merge_keep_normals'}:
+        continue
+    tool = type('Tool',cls.__bases__[:-1],{k:v for k,v in vars(cls).items() if not k.startswith('_')})()
+    props = getattr(ops, name.split('.')[1]).get_rna_type().properties
+    for prop in props:
+        if prop.identifier != 'rna_type' and not prop.is_readonly:
+            setattr(tool, prop.identifier, prop.default)
+    data = bpy.data.meshes.new('Fixture')
+    pts = [(-1,-1,0),(1,-1,0),(1,1,0),(-1,1,0),(0,0,1)]
+    faces = [(i,(i+1)%4,4) for i in range(4)]
+    if name == 'mesh.vertex_rip_merge_keep_normals':
+        faces.append((3,2,1,0))
+    if name in {'mesh.ngon_merge','mesh.ngon_dissolve_edge','mesh.ngon_make_planar'}:
+        pts = pts[:3] + [(-1,1,.2)]
+        faces = [(0,1,2),(2,3,0)] if name != 'mesh.ngon_make_planar' else [(0,1,2,3)]
+    data.from_pydata(pts,[],faces)
+    obj = bpy.data.objects.new('Fixture',data)
+    bpy.context.collection.objects.link(obj)
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode='EDIT')
+    ops.select_all(action='DESELECT')
+    bm = bmesh.from_edit_mesh(data)
+    index_mesh(bm)
+    bm.faces.active = bm.faces[0]
+    if name.endswith('edge'):
+        bm.edges.get([bm.verts[0],bm.verts[2]]).select_set(True)
+    elif name == 'mesh.ngon_merge':
+        for face in bm.faces:
+            face.select_set(True)
+    elif name == 'mesh.ngon_make_planar':
+        bm.faces.active.select_set(True)
+    elif name == 'mesh.ngon_simplify':
+        tool.vertices = 4
+    else:
+        bm.verts[4 if name != 'mesh.move_keep_normals' else 0].select_set(True)
+    ctx = NS(area=area,window_manager=wm,edit_object=obj)
+    def state():
+        index_mesh(bm)
+        return ([(tuple(v.co),v.select) for v in bm.verts],
+                [tuple(v.index for v in f.verts) for f in bm.faces],getattr(bm.faces.active,'index',None))
+    before = state()
+    for confirm in (False, True):
+        assert tool.invoke(ctx,start) == {'RUNNING_MODAL'}
+        if hasattr(tool,'distance'):
+            tool.modal(ctx,NS(type='MOUSEMOVE',mouse_x=20,shift=False))
+        else:
+            if hasattr(tool,'mode'):
+                tool.mode = 'ACTIVE'
+            assert tool.check(ctx)
+        assert tool.preview_valid, (name,tool.preview_error)
+        after = state()
+        assert after != before, name
+        if confirm:
+            assert tool.execute(ctx) == {'FINISHED'} and state() == after
+        else:
+            tool.cancel(ctx)
+            assert state() == before, name
+    print(name, 'preview passed')
+    bpy.ops.object.mode_set(mode='OBJECT')
+addon.unregister()

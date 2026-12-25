@@ -29,6 +29,14 @@ vertical. Distances, axes and pivot coordinates are in object space.
 
 ### Interactive face controls
 
+Merge, dissolve, planarization and simplification preview changes in the
+viewport as you adjust the dialog. OK accepts the preview. Cancel restores
+the original mesh. Simplification recalculates synchronously, so start with
+small meshes. Ctrl when launching opens numeric settings without live preview.
+Corner Slide and Rip use horizontal motion, Shift for fine control and
+Enter or left-click to accept. Rip/Merge starts in merge mode for a pair
+of selected vertices. Press M to switch modes.
+
 - Translate by moving horizontally. Right increases the offset.
 - Rotation starts in dynamic mode. Keep the face center visible. The cursor
   starts there and the face normal tilts toward the cursor as you move.

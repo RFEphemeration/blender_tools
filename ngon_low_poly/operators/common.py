@@ -1,5 +1,6 @@
 import bmesh
 from ..geometry.topology import commit, index_mesh
+from ..geometry.transfer import replace_mesh
 
 
 class MeshEdit:
@@ -10,9 +11,112 @@ class MeshEdit:
         return context.mode == 'EDIT_MESH' and len(context.objects_in_mode) == 1
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_props_dialog(self)
+        if event.ctrl or context.area.type != 'VIEW_3D':
+            return context.window_manager.invoke_props_dialog(self)
+        self.mesh = context.edit_object.data
+        self.live = bmesh.from_edit_mesh(self.mesh)
+        index_mesh(self.live)
+        try:
+            check_mesh(self.mesh, self.live)
+        except ValueError as exc:
+            self.report({'WARNING'}, str(exc))
+            return {'CANCELLED'}
+        self.snapshot = self.live.copy()
+        index_mesh(self.snapshot)
+        self.preview_valid = False
+        self.preview_error = ""
+        self.preview_changed = False
+        if hasattr(self, 'distance'):
+            self.start_x = event.mouse_x
+            self.last_x = event.mouse_x
+            self.distance = 0
+            if hasattr(self, 'mode'):
+                self.mode = 'MERGE' if sum(v.select for v in self.live.verts) == 2 else 'RIP'
+            self.drag_scale = max((e.calc_length() for e in self.live.edges
+                                   if any(v.select for v in e.verts)), default=1) / 200
+            self.update_preview(context)
+            context.window_manager.modal_handler_add(self)
+            return {'RUNNING_MODAL'}
+        self.update_preview(context)
+        return context.window_manager.invoke_props_dialog(self, width=360)
+
+    def update_preview(self, context):
+        trial = self.snapshot.copy()
+        self.preview_valid = False
+        self.preview_error = ""
+        try:
+            index_mesh(trial)
+            drag = hasattr(self, 'distance')
+            if not drag or self.distance or getattr(self, 'mode', '') == 'MERGE':
+                self.apply_edit(trial)
+                self.preview_valid = True
+            replace_mesh(self.live, trial)
+            self.preview_changed = True
+        except (ValueError, RuntimeError) as exc:
+            self.preview_error = str(exc)
+            if self.preview_changed:
+                replace_mesh(self.live, self.snapshot)
+                self.preview_changed = False
+        finally:
+            trial.free()
+        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=True)
+        if hasattr(self, 'distance'):
+            label = self.preview_error or f"Offset {self.distance:+.5g}"
+            if hasattr(self, 'mode'):
+                label = f"{self.mode}   M: switch mode   {label}"
+            context.area.header_text_set(label + "   Shift: fine   Enter: accept   Esc: cancel")
+        context.area.tag_redraw()
+
+    def draw(self, context):
+        for prop in self.properties.bl_rna.properties:
+            if prop.identifier != 'rna_type' and not prop.is_hidden and not prop.is_readonly:
+                self.layout.prop(self, prop.identifier)
+        if getattr(self, 'preview_error', ''):
+            self.layout.label(text=self.preview_error, icon='ERROR')
+        elif getattr(self, 'summary', ''):
+            self.layout.label(text=self.summary)
+
+    def check(self, context):
+        if getattr(self, 'snapshot', None) is not None:
+            self.update_preview(context)
+            return True
+        return False
+
+    def finish_preview(self, context, accept):
+        if not accept and self.preview_changed and self.live.is_valid:
+            replace_mesh(self.live, self.snapshot)
+            bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=True)
+        self.snapshot.free()
+        self.snapshot = None
+        if hasattr(self, 'distance'):
+            context.area.header_text_set(None)
+        return {'FINISHED'} if accept else {'CANCELLED'}
+
+    def cancel(self, context):
+        if getattr(self, 'snapshot', None) is not None:
+            self.finish_preview(context, False)
+
+    def modal(self, context, event):
+        if event.type in {'RIGHTMOUSE', 'ESC', 'WINDOW_DEACTIVATE'}:
+            return self.finish_preview(context, False)
+        if event.type == 'MOUSEMOVE' and getattr(self, 'mode', '') != 'MERGE':
+            self.distance += (event.mouse_x-self.last_x)*self.drag_scale*(.1 if event.shift else 1)
+            self.last_x = event.mouse_x
+            self.update_preview(context)
+        elif event.value == 'PRESS':
+            if event.type == 'M' and hasattr(self, 'mode'):
+                self.mode = 'MERGE' if self.mode == 'RIP' else 'RIP'
+                self.last_x = event.mouse_x
+                self.update_preview(context)
+            elif event.type in {'LEFTMOUSE','RET','NUMPAD_ENTER'} and self.preview_valid:
+                return self.finish_preview(context, True)
+        return {'RUNNING_MODAL'}
 
     def execute(self, context):
+        if getattr(self, 'snapshot', None) is not None:
+            if not self.preview_valid:
+                self.report({'WARNING'}, self.preview_error)
+            return self.finish_preview(context, self.preview_valid)
         mesh = context.edit_object.data
         bm = bmesh.from_edit_mesh(mesh)
         index_mesh(bm)

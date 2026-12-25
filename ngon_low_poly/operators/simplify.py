@@ -23,4 +23,6 @@ class Simplify(MeshEdit, bpy.types.Operator):
         edits, vertices, directions = plan(bm, Goals(
             self.vertices, self.directions, self.angle, self.preservation, self.steps,
             self.faces, self.merge_angle))
-        self.report({'INFO'}, f"{edits} edits, {vertices} vertices, {len(bm.faces)} faces, {directions} directions")
+        self.summary = f"{edits} edits, {vertices} vertices, {len(bm.faces)} faces, {directions} directions"
+        if getattr(self, 'snapshot', None) is None:
+            self.report({'INFO'}, self.summary)
