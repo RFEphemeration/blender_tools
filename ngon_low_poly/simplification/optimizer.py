@@ -15,12 +15,13 @@ def plan(bm, goals):
         for _ in range(goals.steps):
             groups = clusters(current.faces, goals.angle)
             count = len(current.verts)
-            best = goals.cost(count, len(groups))
+            best = goals.cost(count, len(groups), len(current.faces))
             if not best:
                 break
             winner = None
             for edit in candidates(current, groups, count > goals.vertices,
-                                   len(groups) > goals.directions):
+                                   len(groups) > goals.directions,
+                                   0 < goals.faces < len(current.faces), goals.merge_angle):
                 trial = current.copy()
                 try:
                     index_mesh(trial)
@@ -32,7 +33,8 @@ def plan(bm, goals):
                     error = sum((v.co-p).length_squared if v.is_valid else
                                 min((w.co-p).length_squared for w in trial.verts)
                                 for v, p in points.items()) / (count*scale**2)
-                    cost = goals.cost(len(trial.verts), len(clusters(trial.faces, goals.angle)))
+                    cost = goals.cost(len(trial.verts), len(clusters(trial.faces, goals.angle)),
+                                      len(trial.faces))
                     score = cost + goals.preservation*error
                     if score < best:
                         best, winner = score, edit

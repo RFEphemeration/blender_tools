@@ -236,6 +236,19 @@ def test_topology():
 
 test_topology()
 
+for height in (0, .025):
+    bm = setup([(-1,0,0),(0,-1,0),(1,0,0),(0,1,height)], [(0,1,2),(0,2,3)])
+    crease = bm.edges.get([bm.verts[0],bm.verts[2]])
+    crease.seam = True
+    assert ops.ngon_simplify(faces=1) == {'FINISHED'}
+    assert len(bm.faces) == 2
+    crease.seam = False
+    if height:
+        assert ops.ngon_simplify(faces=1, merge_angle=.001) == {'FINISHED'}
+        assert len(bm.faces) == 2
+    assert ops.ngon_simplify(faces=1, merge_angle=.05) == {'FINISHED'}
+    assert len(bm.faces) == 1 and len(bm.verts) == 4
+
 # Sliding the base of a U past its bridge yields two independent caps.
 outline = [(0,0),(3,0),(3,3),(2,3),(2,1),(1,1),(1,3),(0,3)]
 points = [(x,y,z) for z in (-1,1) for x,y in outline]

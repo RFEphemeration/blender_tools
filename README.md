@@ -171,14 +171,18 @@ move too. The remaining face planes stay fixed.
 
 ## Simplifying a mesh
 
-The simplifier has two targets for the whole mesh.
+The simplifier has three targets for the whole mesh.
 
 - **Vertex count** controls geometric complexity.
+- **Target Faces** enables face reduction when greater than zero. The
+  **Face Merge Angle** defaults to 5° and admits coplanar and nearly
+  coplanar neighbors even when the normal target is already satisfied.
+  Normal reduction can also propose larger changes independently.
 - **Distinct face normal count** controls the number of surface orientations.
   Two disconnected faces pointing in the same direction count once, even
   if they lie on different planes. Opposite directions count separately.
 
-The simplifier evaluates both targets together. An edge collapse may
+The simplifier evaluates the enabled targets together. An edge collapse may
 remove a vertex but introduce several new orientations. Aligning two face
 normals may make a shared edge redundant and allow vertices to be dissolved.
 Each candidate edit should account for both effects and the resulting change
