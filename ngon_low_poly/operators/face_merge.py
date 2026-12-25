@@ -9,6 +9,8 @@ class FaceMerge(MeshEdit, bpy.types.Operator):
 
     mode: bpy.props.EnumProperty(name="Normal", items=[
         ('ACTIVE', "Active Face", ""), ('AVERAGE', "Average", "")], default='AVERAGE')
+    strict: bpy.props.BoolProperty(name="Lock Neighbor Normals", default=False,
+        description="Cancel instead of allowing neighboring triangles to change orientation")
 
     def apply_edit(self, bm):
         faces = selected(bm, 2)
@@ -17,4 +19,8 @@ class FaceMerge(MeshEdit, bpy.types.Operator):
         a = bm.faces.active
         faces.remove(a)
         i, j = a.index, faces[0].index
-        commit(bm, lambda mesh: merge(mesh, i, j, self.mode == 'AVERAGE'))
+        def edit(mesh):
+            face = merge(mesh, i, j, self.mode == 'AVERAGE', self.strict)
+            face.select_set(True)
+            mesh.faces.active = face
+        commit(bm, edit)

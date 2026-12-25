@@ -3,6 +3,7 @@ from math import isfinite
 import bmesh
 from .planes import Plane
 from .constraints import plane, fit
+from .intersections import closest_intersection
 from mathutils.geometry import intersect_line_line_2d
 
 
@@ -81,7 +82,22 @@ def commit(bm, edit, planar_indices=None):
     index_mesh(bm)
 
 
-def merge(bm, first, second, average):
+def fit_region(faces, target, strict=False):
+    """Prefer preserving every plane. Triangles can flex without warping."""
+    try:
+        fit(dict.fromkeys(faces, target))
+    except ValueError:
+        if strict:
+            raise
+        moves = {}
+        for v in {v for f in faces for v in f.verts}:
+            fixed = [plane(f) for f in v.link_faces if f not in faces and len(f.verts) > 3]
+            moves[v] = closest_intersection(v.co, [target, *fixed])
+        for v, point in moves.items():
+            v.co = point
+
+
+def merge(bm, first, second, average, strict=False):
     a, b = bm.faces[first], bm.faces[second]
     shared = set(a.edges).intersection(b.edges)
     if len(shared) != 1:
@@ -90,5 +106,10 @@ def merge(bm, first, second, average):
     target = plane(a)
     if average:
         target = Plane.through(a.normal + b.normal, edge.verts[0].co)
-    fit({a: target, b: target})
+    fit_region({a, b}, target, strict)
+    boundary = set(a.verts) | set(b.verts)
     bmesh.ops.dissolve_edges(bm, edges=[edge], use_verts=False)
+    merged = next((f for f in next(iter(boundary)).link_faces if set(f.verts) == boundary), None)
+    if merged is None:
+        raise ValueError("Unable to form a single merged polygon")
+    return merged
