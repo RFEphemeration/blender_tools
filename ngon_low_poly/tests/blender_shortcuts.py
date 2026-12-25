@@ -24,6 +24,13 @@ ctx.space_data.show_region_ui = False
 assert not ui.enabled(ctx)
 
 bpy.ops.object.mode_set(mode='EDIT')
+native = addon.ui.panels.NGON_PT_native
+assert native.is_registered and 'DEFAULT_CLOSED' in native.bl_options
+buttons = []
+col = NS(operator=lambda name, text: buttons.append(name))
+native.draw(NS(layout=NS(column=lambda align: col)), bpy.context)
+assert buttons == ['mesh.face_make_planar','mesh.dissolve_limited','mesh.decimate']
+assert all(getattr(bpy.ops.mesh,name.split('.')[1]).poll() for name in buttons)
 bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
 for kind, seq, commands in [
         ('FACE',bm.faces,dict(MOVE='ngon_translate',ROTATE='ngon_rotate')),

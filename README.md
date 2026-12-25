@@ -32,6 +32,12 @@ corner or edge (Ctrl+Shift+B also works). Unsupported selections pass
 through to Blender. Hide the sidebar or switch tabs to get normal key
 behavior back. The add-on removes its keymap entries when disabled.
 
+Expand **Blender Tools** at the bottom for Blender's native **Make Faces
+Planar**, **Limited Dissolve**, and **Decimate Geometry**. These act on the
+selection using Blender's own settings. Use F9 to adjust the result. The
+add-on's **Make Planar** above offers neighbor-plane constraints, and its
+**Simplify** considers global normal directions across the whole mesh.
+
 Try the tools on a duplicate first. On a default cube, select only the top
 face and run **Translate Face Along Normal**. Move the mouse right until
 the viewport header reads +0.5, then click to confirm. Try **Rotate Face

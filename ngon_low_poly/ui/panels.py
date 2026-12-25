@@ -30,3 +30,18 @@ class NGON_PT_tools(bpy.types.Panel):
             col = layout.column(align=True)
             for name, label in commands:
                 col.operator("mesh."+name, text=label)
+
+
+class NGON_PT_native(bpy.types.Panel):
+    bl_label = "Blender Tools"
+    bl_parent_id = "NGON_PT_tools"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = CATEGORY
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        col = self.layout.column(align=True)
+        col.operator("mesh.face_make_planar", text="Make Faces Planar")
+        col.operator("mesh.dissolve_limited", text="Limited Dissolve")
+        col.operator("mesh.decimate", text="Decimate Geometry")

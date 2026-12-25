@@ -22,14 +22,15 @@ def register():
     from .operators.vertex_rip_merge import VertexRipMerge
     from .operators.simplify import Simplify
     from .ui.menus import NGON_MT_tools, menu
-    from .ui.panels import NGON_PT_tools
+    from .ui.panels import NGON_PT_tools, NGON_PT_native
     from .ui import shortcuts
 
     global classes
     classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
                EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, MakePlanar,
                DissolveVertex, DissolveEdge, SlideCut, VertexSlide,
-               VertexRipMerge, Simplify, NGON_MT_tools, NGON_PT_tools, shortcuts.PlanarShortcut)
+               VertexRipMerge, Simplify, NGON_MT_tools, NGON_PT_tools, NGON_PT_native,
+               shortcuts.PlanarShortcut)
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.VIEW3D_MT_edit_mesh.append(menu)
