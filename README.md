@@ -22,16 +22,38 @@ Enable **N-Gon Planar Modeling**. Edit a single mesh and open **N-Gon**
 in the 3D View sidebar or **Mesh > Planar Modeling**.
 
 Try the tools on a duplicate first. On a default cube, select only the top
-face and run **Translate Face Along Normal** with a distance of 0.5.
-Then try **Rotate Face Plane** around the local X axis. The sides should
-stay vertical. The operators use numeric dialogs and support Undo.
-Distances, axes and pivot coordinates are in object space.
+face and run **Translate Face Along Normal**. Move the mouse right until
+the viewport header reads +0.5, then click to confirm. Try **Rotate Face
+Plane** and press X to tilt around the local X axis. The sides should stay
+vertical. Distances, axes and pivot coordinates are in object space.
+
+### Interactive face controls
+
+- Translate by moving horizontally. Right increases the offset.
+- Rotation starts in dynamic mode. Keep the face center visible. The cursor
+  starts there and the face normal tilts toward the cursor as you move.
+  Moving farther increases the angle (45° at 220 pixels). Returning to the
+  center restores the original plane. No button needs to stay down.
+- Press X, Y or Z to rotate around a local axis using horizontal motion.
+  Press D to return to dynamic tilt. Hold Shift for fine control.
+- Left-click or Enter confirms. Esc or right-click restores the original
+  geometry. If a drag fails validation, the preview searches between zero
+  and the requested offset or angle for the furthest valid edit. The header
+  marks the limit. You can confirm there or move back into range.
+- Hold Ctrl when invoking either tool for numeric settings, including a
+  custom rotation pivot. F9 adjusts a confirmed edit. Ctrl+Z undoes it.
 
 | Tool | Selection and settings |
 | --- | --- |
 | Translate Face Along Normal | Select one face. Positive distance follows the face normal. |
+| Translate Face with Topology Changes | Slide one face along its normal through supported vertex splits and edge collapses. |
 | Rotate Face Plane | Select one face. Set an axis and angle. Use the face center or supply a pivot. |
+| Rotate Face with Topology Changes | Select one face. Use the same rotation controls to split corners and cross supported edge and face collapses. |
 | Merge Faces Onto Plane | Select two faces sharing one edge. Choose the active face plane or an average normal through the shared edge. |
+| Make Faces Planar | Select one or more polygons. Fit each to a plane through its vertex average using its current face normal. |
+| Cut and Slide Face | Select a vertex or edge and move right to slide a new bevel face into the mesh. |
+| Move Edge / Rotate Edge | Select a single crease. The two adjacent planes move together with fixed connectivity. |
+| Move Edge with Topology Changes / Rotate Edge with Topology Changes | Rebuild surrounding corners as the crease moves. |
 | Slide Corner Along Neighbor Planes | Select the face to change, switch to vertex mode and select just one corner. Moving it triangulates the active polygon if needed. |
 | Rip or Merge Corner | For Rip, use the same selection at a closed corner with four or more edges. For Merge, select two adjacent vertices, destination last. The weld permits one incident plane to change. |
 | Simplify Vertices and Normals | Operates on the entire mesh regardless of selection. Set both targets, angular tolerance, shape weight and edit limit. Start with a few steps. |
@@ -56,10 +78,90 @@ For example, moving the top of a tapered box upward should extend the sloping
 side edges and change the size of the top face. The side faces keep their
 original slopes.
 
-Some edits leave no single point where all required planes meet. The
-face operators reject incompatible constraints. Rip is a separate tool
-for splitting a high-valence corner into a stationary and a moving vertex.
-Automatic topology repair during face edits remains future work.
+### Repairing twisted polygons
+
+Concavity describes the shape of a surface. A separate issue is planarity.
+The corners of a twisted quad or n-gon do not lie on one plane.
+
+Select the affected polygons and run **Make Faces Planar**. By default,
+**Preserve Neighbor Planes** solves the shared corners simultaneously. This
+can move vertices beyond the selection when adjacent polygons are also
+twisted. Turn it off to constrain only the selected polygons. This can
+change the shape and planarity of adjacent faces. If several selected
+planes have no common intersection, try projecting one face at a time.
+
+Face and edge transforms also reconcile twisted neighbors automatically.
+Fixed-connectivity edits follow connected twisted polygons until they reach
+planar neighbors. A topology-changing edit rebuilds the connected island
+and can adjust twisted faces elsewhere on it. Cancel to restore the input.
+
+### When a corner needs to split
+
+Translate Face Along Normal and Rotate Face Plane keep the existing
+connectivity. **Rotate Face with Topology Changes** can split a corner
+where several neighboring planes no longer meet the rotated face at one
+point. Try tilting a triangular side of a square pyramid and watch the tip.
+
+On a closed convex island with one polygon per plane, the tool recomputes
+the solid enclosed by the rotated plane and the remaining planes. On a
+default cube, rotate the top around X beyond about 63.4°. One wall
+disappears and the top meets the bottom. Reverse the drag before confirming
+to bring the wall back. Both rotation tools limit corner travel to ten
+times the original face's longest edge to avoid runaway intersections.
+Rebuilt corners on the moving face use the nearest original face vertex.
+Dragging clamps to the limit. Numeric edits beyond it are rejected.
+
+Concave and open islands use a local solver. At a mixed corner, the solver
+can split the cyclic fan of faces into groups of three intersecting planes.
+It cannot handle every saddle corner or continue through arbitrary face
+collapses. Unsupported drags clamp where possible. Neither solver checks
+for collisions between distant faces.
+
+During the drag the original island stays hidden in Edit Mode, so mesh
+statistics include both versions. Cancel restores the original. Confirm
+replaces that island and may change element indices. Check UVs, vertex
+weights and custom attributes after rebuilding. Face materials and smooth
+shading are copied, and edges identified by the same two neighboring faces
+retain seam and sharp flags.
+
+### Cut and Slide Face
+
+Select one vertex or one edge on a cube and run **Cut and Slide Face**.
+Move right to deepen the cut, or back to the starting point to remove it.
+The depth is measured perpendicular to the new face. Hold Shift for fine
+control. Confirm to leave the new face active for translation or rotation.
+
+The cut needs a closed neighborhood. It starts with the sum of adjacent
+face normals. If that direction misses an edge, the tool looks for a
+plane crossing all outgoing edges. Where no such plane exists for a
+crease, the bevel can taper back to its original endpoints with two
+triangular end faces. Tapered cuts stop when their ends meet.
+
+Keep dragging through the first edge collapse. On a cube, a corner cut
+starts as a triangle and grows into a hexagon. After confirming, use
+**Translate Face with Topology Changes** to continue. Both tools clip
+connected geometry as the plane advances into the solid. Concave polygons
+can split into several fragments and the cut can create separate closed
+pieces. Cuts requiring holes in a single cap remain unsupported.
+Reverse the drag before confirming to recover the original
+geometry. An outward translation cannot recover every deleted face after
+confirmation.
+
+### Moving and rotating a crease
+
+Select one edge between two non-coplanar faces. The two supporting planes
+move as a pair, preserving their angle. Other corners of those faces can
+move too. The remaining face planes stay fixed.
+
+- **Move Edge** uses horizontal motion along the bisector of the adjacent
+  normals. Press X, Y or Z for a local direction or D for the bisector.
+  Moving parallel to the edge does not change its supporting planes.
+- **Rotate Edge** tilts the edge about its midpoint. Move the cursor across
+  the edge to tilt it. X, Y and Z switch to fixed local rotation axes.
+  D returns to dynamic rotation.
+- The **with Topology Changes** variants allow corner splits and supported
+  collapses while keeping the chosen edge. The same island rebuilding and
+  attribute limitations as adaptive face rotation apply.
 
 ## Simplifying a mesh
 

@@ -17,16 +17,20 @@ class MeshEdit:
         bm = bmesh.from_edit_mesh(mesh)
         index_mesh(bm)
         try:
-            if mesh.shape_keys:
-                raise ValueError("Shape keys are unsupported")
-            if any(v.hide for v in bm.verts):
-                raise ValueError("Reveal hidden geometry first")
+            check_mesh(mesh, bm)
             self.apply_edit(bm)
         except (ValueError, RuntimeError) as exc:
             self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
         bmesh.update_edit_mesh(mesh, loop_triangles=True, destructive=True)
         return {'FINISHED'}
+
+
+def check_mesh(mesh, bm):
+    if mesh.shape_keys:
+        raise ValueError("Shape keys are unsupported")
+    if any(v.hide for v in bm.verts):
+        raise ValueError("Reveal hidden geometry first")
 
 
 def selected(bm, count):
@@ -44,7 +48,7 @@ def corner(bm):
     return face.index, verts[0].index
 
 
-def change_plane(bm, face, target):
+def change_plane(bm, face, target, max_travel=None):
     from ..geometry.constraints import fit
     index = face.index
-    commit(bm, lambda mesh: fit({mesh.faces[index]: target}))
+    commit(bm, lambda mesh: fit({mesh.faces[index]: target}, max_travel=max_travel))

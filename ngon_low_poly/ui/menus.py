@@ -2,9 +2,19 @@ import bpy
 
 
 def draw_tools(layout):
+    layout.operator_context = 'INVOKE_DEFAULT'
     layout.operator("mesh.ngon_translate")
+    layout.operator("mesh.ngon_translate_topology")
     layout.operator("mesh.ngon_rotate")
+    layout.operator("mesh.ngon_rotate_topology")
     layout.operator("mesh.ngon_merge")
+    layout.operator("mesh.ngon_make_planar")
+    layout.separator()
+    layout.operator("mesh.ngon_move_edge")
+    layout.operator("mesh.ngon_move_edge_topology")
+    layout.operator("mesh.ngon_rotate_edge")
+    layout.operator("mesh.ngon_rotate_edge_topology")
+    layout.operator("mesh.ngon_slide_cut")
     layout.separator()
     layout.operator("mesh.move_keep_normals")
     layout.operator("mesh.vertex_rip_merge_keep_normals")

@@ -12,7 +12,11 @@ def register():
     import bpy
     from .operators.face_translate import FaceTranslate
     from .operators.face_rotate import FaceRotate
+    from .operators.face_rotate_topology import FaceRotateTopology, FaceTranslateTopology
+    from .operators.edge_transform import EdgeMove, EdgeRotate, EdgeMoveTopology, EdgeRotateTopology
     from .operators.face_merge import FaceMerge
+    from .operators.planarize import MakePlanar
+    from .operators.slide_cut import SlideCut
     from .operators.vertex_slide import VertexSlide
     from .operators.vertex_rip_merge import VertexRipMerge
     from .operators.simplify import Simplify
@@ -20,7 +24,9 @@ def register():
     from .ui.panels import NGON_PT_tools
 
     global classes
-    classes = (FaceTranslate, FaceRotate, FaceMerge, VertexSlide,
+    classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
+               EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, MakePlanar,
+               SlideCut, VertexSlide,
                VertexRipMerge, Simplify, NGON_MT_tools, NGON_PT_tools)
     for cls in classes:
         bpy.utils.register_class(cls)

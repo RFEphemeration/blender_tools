@@ -18,10 +18,14 @@ def validate(bm, previous):
         raise ValueError("Expected a surface without loose or non-manifold edges")
     if any(not v.is_manifold for v in bm.verts):
         raise ValueError("Disconnected or loose vertex")
-    for e in bm.edges:
+    validate_patch(bm.edges, bm.faces, previous)
+
+
+def validate_patch(edges, faces, previous, planar_indices=None):
+    for e in edges:
         if e.calc_length() < 1e-6 or (e.is_manifold and not e.is_contiguous):
             raise ValueError("Collapsed edge or inconsistent winding")
-    for f in bm.faces:
+    for f in faces:
         n = f.normal
         if not isfinite(f.calc_area()) or f.calc_area() < 1e-10:
             raise ValueError("Degenerate face")
@@ -30,7 +34,8 @@ def validate(bm, previous):
         if len(f.verts) <= 3:
             continue
         origin = f.verts[0].co
-        if any(abs((v.co-origin).dot(n)) > 1e-5 for v in f.verts):
+        if (planar_indices is None or f.index in planar_indices) and any(
+                abs((v.co-origin).dot(n)) > 1e-5 for v in f.verts):
             raise ValueError("Non-planar polygon")
         axis = max(range(3), key=lambda i: abs(n[i]))
         points = [tuple(v.co[i] for i in range(3) if i != axis) for v in f.verts]
@@ -42,22 +47,34 @@ def validate(bm, previous):
                     raise ValueError("Self-crossing polygon")
 
 
-def checked(bm, edit):
+def checked(bm, edit, local=False, planar_indices=None):
     characteristic = len(bm.verts) - len(bm.edges) + len(bm.faces)
     old = {f: f.normal.copy() for f in bm.faces}
+    if local:
+        positions = {v: v.co.copy() for v in bm.verts}
+        boundaries = {f: tuple(f.verts) for f in bm.faces}
     edit(bm)
     index_mesh(bm)
     if characteristic != len(bm.verts) - len(bm.edges) + len(bm.faces):
         raise ValueError("Edit changes surface topology")
-    validate(bm, old)
+    if not local:
+        validate(bm, old)
+        return
+    changed = {v for v in bm.verts if v not in positions or v.co != positions[v]}
+    faces = {f for f in bm.faces if tuple(f.verts) != boundaries.get(f)
+             or any(v in changed for v in f.verts)}
+    affected = changed | {v for f in faces for v in f.verts}
+    if any(not v.is_manifold for v in affected):
+        raise ValueError("Invalid vertex fan after edit")
+    validate_patch({e for f in faces for e in f.edges}, faces, old, planar_indices)
 
 
-def commit(bm, edit):
+def commit(bm, edit, planar_indices=None):
     index_mesh(bm)
     trial = bm.copy()
     try:
         index_mesh(trial)
-        checked(trial, edit)
+        checked(trial, edit, local=True, planar_indices=planar_indices)
     finally:
         trial.free()
     edit(bm)

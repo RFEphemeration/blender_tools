@@ -1,8 +1,10 @@
 """Run in background Blender with factory settings."""
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 import bpy
 import bmesh
+from mathutils import Matrix
 
 source = sys.argv[-1] if '--' in sys.argv else Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(source))
@@ -47,6 +49,290 @@ def corner(bm, vertex):
     ops.select_mode(type='VERT')
     ops.select_all(action='DESELECT')
     vertex.select_set(True)
+
+
+def pick_edge(bm, edge):
+    ops.select_mode(type='EDGE')
+    ops.select_all(action='DESELECT')
+    edge.select_set(True)
+    bm.select_history.add(edge)
+
+
+def test_drag(cls):
+    # Drive the modal callbacks against a live edit mesh without a GUI window.
+    methods = {k: v for k, v in vars(cls).items() if not k.startswith('_')}
+    tool = type("DragHarness", cls.__bases__[:-1], methods)()
+    bm = setup()
+    ctx = SimpleNamespace(edit_object=bpy.context.edit_object,
+                          area=SimpleNamespace(type='VIEW_3D', tag_redraw=lambda: None,
+                                               header_text_set=lambda text: None),
+                          window_manager=SimpleNamespace(modal_handler_add=lambda op: None))
+    window = SimpleNamespace(type='WINDOW', x=30, y=20, width=800, height=600)
+    ctx.area.regions = [window]
+    ctx.region = SimpleNamespace(type='UI')
+    ctx.region_data = None
+    view = SimpleNamespace(view_matrix=Matrix.Identity(4), perspective_matrix=Matrix.Identity(4))
+    ctx.space_data = SimpleNamespace(region_3d=view)
+    ctx.window = SimpleNamespace(cursor_warp=lambda x,y: None)
+
+    def event(name, x=0, shift=False, y=0):
+        return SimpleNamespace(type=name, mouse_x=430+x, mouse_y=320+y,
+                               shift=shift, ctrl=False, value='PRESS')
+
+    before = [v.co.copy() for v in bm.verts]
+    if 'edge' in cls.bl_idname or cls.bl_idname == 'mesh.ngon_translate_topology':
+        if 'edge' in cls.bl_idname:
+            view.perspective_matrix[1][3] = -1
+            edge = next(e for e in bm.edges if all(v.co.y > 0 and v.co.z > 0 for v in e.verts))
+            pick_edge(bm, edge)
+        for key in ('ESC', 'LEFTMOUSE'):
+            assert tool.invoke(ctx, event('LEFTMOUSE')) == {'RUNNING_MODAL'}
+            tool.modal(ctx, event('MOUSEMOVE', 45, y=60))
+            if 'edge' in cls.bl_idname:
+                tool.modal(ctx, event('Z', 45, y=60))
+            assert not tool.limited and before != [v.co for v in bm.verts if not v.hide]
+            tool.modal(ctx, event(key))
+            assert all(not v.hide for v in bm.verts)
+            assert (before == [v.co for v in bm.verts]) == (key == 'ESC')
+        return
+    if cls.bl_idname == 'mesh.ngon_slide_cut':
+        corner(bm, bm.verts[0])
+        tool.invoke(ctx, event('LEFTMOUSE'))
+        tool.modal(ctx, event('MOUSEMOVE', 100))
+        assert len(bm.faces.active.verts) == 3 and bm.faces.active.select
+        tool.modal(ctx, event('MOUSEMOVE', 250))
+        assert not tool.limited and sum(not v.hide for v in bm.verts) == 7
+        tool.modal(ctx, event('MOUSEMOVE', 400))
+        assert not tool.limited and len(bm.faces.active.verts) == 6
+        tool.modal(ctx, event('MOUSEMOVE', 0))
+        assert before == [v.co for v in bm.verts]
+        tool.modal(ctx, event('MOUSEMOVE', 150))
+        assert tool.modal(ctx, event('ESC')) == {'CANCELLED'}
+        assert before == [v.co for v in bm.verts]
+        assert [v for v in bm.verts if v.select] == [mesh().verts[0]]
+        return
+    assert tool.invoke(ctx, event('LEFTMOUSE')) == {'RUNNING_MODAL'}
+    tool.modal(ctx, event('MOUSEMOVE', 50))
+    assert before != [v.co for v in bm.verts]
+    if cls.bl_idname == 'mesh.ngon_rotate_topology':
+        tool.modal(ctx, event('MOUSEMOVE', 10000))
+        assert tool.limited
+        assert 20.99 < max(v.co.z for v in bm.verts if not v.hide) <= 21.00001
+        tool.modal(ctx, event('MOUSEMOVE', 550))
+        assert not tool.limited and sum(not f.hide for f in bm.faces) == 5
+        tool.modal(ctx, event('MOUSEMOVE', 20))
+        assert sum(not f.hide for f in bm.faces) == 6
+        tool.modal(ctx, event('MOUSEMOVE', 0))
+        assert before == [v.co for v in bm.verts]
+        tool.modal(ctx, event('MOUSEMOVE', -550))
+        assert tool.modal(ctx, event('ESC')) == {'CANCELLED'}
+        assert before == [v.co for v in bm.verts]
+        tool.invoke(ctx, event('LEFTMOUSE'))
+        tool.modal(ctx, event('MOUSEMOVE', 550))
+        assert tool.modal(ctx, event('LEFTMOUSE')) == {'FINISHED'}
+        assert len(mesh().verts) == 6 and len(mesh().faces) == 5
+        assert all(not v.hide for v in bm.verts) and bm.faces.active.select
+        return
+    if cls.bl_idname == 'mesh.ngon_translate':
+        assert abs(bm.faces.active.calc_center_median().z - 1.5) < 1e-5
+        tool.modal(ctx, event('MOUSEMOVE', -300))
+        assert tool.limited and -2 < tool.distance < -1.999
+        assert -1 < bm.faces.active.calc_center_median().z < -.999
+        tool.modal(ctx, event('MOUSEMOVE', 0))
+        tool.modal(ctx, event('MOUSEMOVE', 50, True))
+        assert abs(bm.faces.active.calc_center_median().z - 1.05) < 1e-5
+    else:
+        assert bm.faces.active.normal.x > .1
+        tool.modal(ctx, event('MOUSEMOVE', y=100))
+        assert bm.faces.active.normal.y > .4
+        tool.modal(ctx, event('MOUSEMOVE'))
+        assert before == [v.co for v in bm.verts]
+        tool.modal(ctx, event('MOUSEMOVE', -50))
+        assert bm.faces.active.normal.x < -.1
+        tool.modal(ctx, event('Y'))
+        assert abs(bm.faces.active.normal.x) > .1
+        tool.modal(ctx, event('D', y=-50))
+        assert bm.faces.active.normal.y < -.1
+        tool.modal(ctx, event('MOUSEMOVE', 550))
+        assert tool.limited and 1.106 < tool.angle < 1.108
+        tool.modal(ctx, event('MOUSEMOVE', -550))
+        assert tool.limited and bm.faces.active.normal.x < -.8
+        tool.modal(ctx, event('MOUSEMOVE', -20))
+        assert not tool.limited and -.1 < bm.faces.active.normal.x < 0
+        view.view_matrix = Matrix.Rotation(1.5707963, 4, 'Z')
+    assert tool.modal(ctx, event('ESC')) == {'CANCELLED'}
+    assert before == [v.co for v in bm.verts]
+    tool.invoke(ctx, event('LEFTMOUSE'))
+    tool.modal(ctx, event('MOUSEMOVE', 60))
+    if cls.bl_idname == 'mesh.ngon_rotate':
+        assert bm.faces.active.normal.y < -.2
+        tool.modal(ctx, event('MOUSEMOVE', 60, True))
+        assert -.04 < bm.faces.active.normal.y < -.01
+        tool.modal(ctx, event('X', 60))
+        tool.modal(ctx, event('MOUSEMOVE', -300))
+        assert tool.limited and -1.108 < tool.angle < -1.106
+    else:
+        tool.modal(ctx, event('MOUSEMOVE', -300))
+    assert tool.limited
+    accepted = [v.co.copy() for v in bm.verts]
+    assert tool.modal(ctx, event('LEFTMOUSE')) == {'FINISHED'}
+    assert before != accepted == [v.co for v in bm.verts]
+
+
+test_drag(addon.operators.face_translate.FaceTranslate)
+test_drag(addon.operators.face_rotate.FaceRotate)
+test_drag(addon.operators.face_rotate_topology.FaceRotateTopology)
+test_drag(addon.operators.slide_cut.SlideCut)
+
+
+def test_topology():
+    from ngon_low_poly.operators.face_rotate_topology import RotationSession
+    from ngon_low_poly.geometry.constraints import plane
+    bm = setup()
+    face = bm.faces.active
+    for edge in bm.edges:
+        edge.seam = True
+    session = RotationSession(bm, face)
+    original = [v.co.copy() for v in bm.verts]
+    for angle, size in [(1.2, 6), (0.1, 8), (-1.2, 6)]:
+        target = plane(face).rotated((1,0,0), face.calc_center_median(), angle)
+        session.show(session.generate(target))
+        assert len([v for v in bm.verts if not v.hide]) == size
+    session.restore()
+    assert original == [v.co for v in bm.verts]
+    assert bm.faces.active == face and face.select
+    assert ops.ngon_rotate_topology(angle=1.2) == {'FINISHED'}
+    assert len(mesh().verts) == 6 and len(mesh().faces) == 5
+    assert all(e.is_manifold for e in mesh().edges)
+    assert sum(e.seam for e in mesh().edges) == 8
+
+    for angle in (.12, -.12):
+        bm = setup([(-1,-1,0),(1,-1,0),(1,1,0),(-1,1,0),(0,0,1)],
+                   [(0,1,4),(1,2,4),(2,3,4),(3,0,4),(3,2,1,0)])
+        assert ops.ngon_rotate_topology(angle=angle) == {'FINISHED'}
+        assert len(mesh().verts) == 6 and len(mesh().faces) == 5
+        assert all(e.is_manifold for e in mesh().edges)
+
+    outline = [(0,0), (2,0), (2,1), (1,1), (1,2), (0,2)]
+    points = [(x,y,z) for z in (-1,1) for x,y in outline]
+    caps = [tuple(reversed(range(6))), tuple(range(6,12))]
+    walls = [(i,(i+1)%6,(i+1)%6+6,i+6) for i in range(6)]
+    bm = setup(points, caps + walls)
+    assert ops.ngon_rotate_topology(angle=.2) == {'FINISHED'}
+    assert len(mesh().verts) == 12 and len(mesh().faces.active.verts) == 6
+
+    # A pyramid on the front wall of a non-convex island.
+    pyramid = [(0,1,12), (1,7,12), (7,6,12), (6,0,12)]
+    bm = setup(points+[(1,-1,0)], caps + walls[1:] + pyramid)
+    ops.select_all(action='DESELECT')
+    face = bm.faces[-2]
+    face.select_set(True)
+    bm.faces.active = face
+    assert RotationSession(bm, face).solid is None
+    assert ops.ngon_rotate_topology(angle=.1) == {'FINISHED'}
+    assert len(mesh().verts) == 16
+    assert all(e.is_manifold for e in mesh().edges)
+
+
+test_topology()
+
+# Sliding the base of a U past its bridge yields two independent caps.
+outline = [(0,0),(3,0),(3,3),(2,3),(2,1),(1,1),(1,3),(0,3)]
+points = [(x,y,z) for z in (-1,1) for x,y in outline]
+walls = [(i,(i+1)%8,(i+1)%8+8,i+8) for i in range(8)]
+bm = setup(points, [tuple(reversed(range(8))),tuple(range(8,16))] + walls)
+ops.select_all(action='DESELECT')
+bm.faces[2].select_set(True)
+bm.faces.active = bm.faces[2]
+assert ops.ngon_translate_topology(distance=-1.5) == {'FINISHED'}
+assert len(mesh().faces) == 12 and len(bm.verts) == 16
+assert all(e.is_manifold for e in bm.edges)
+
+# Project an isolated n-gon and leave the vertex positions on a plane.
+bm = setup([(0,0,0),(2,0,0),(3,1,.2),(1,2,0),(0,1,0)], [(0,1,2,3,4)])
+assert ops.ngon_make_planar(preserve=False) == {'FINISHED'}
+assert max(abs((v.co-bm.verts[0].co).dot(bm.faces[0].normal)) for v in bm.verts) < 1e-5
+
+# Four triangles meet at a saddle, with alternating uphill/downhill rays.
+bm = setup([(0,0,0),(1,0,.5),(0,1,-.5),(-1,0,.5),(0,-1,-.5)],
+           [(0,1,2),(0,2,3),(0,3,4),(0,4,1)])
+assert ops.ngon_rotate_topology(angle=.08) == {'FINISHED'}
+assert len(mesh().verts) == 6 and all(v.is_manifold for v in bm.verts)
+
+
+def test_cut(edge):
+    bm = setup()
+    ops.select_mode(type='EDGE' if edge else 'VERT')
+    ops.select_all(action='DESELECT')
+    item = bm.edges[0] if edge else bm.verts[0]
+    item.select_set(True)
+    origin = (item.verts[0] if edge else item).co.copy()
+    assert ops.ngon_slide_cut(depth=.25) == {'FINISHED'}
+    bm = mesh()
+    cap = bm.faces.active
+    assert cap.select and len(cap.verts) == (4 if edge else 3)
+    assert len(bm.verts) == 10 and len(bm.faces) == 7
+    assert all(e.is_manifold for e in bm.edges)
+    assert all(abs((v.co-origin).dot(cap.normal) + .25) < 1e-5 for v in cap.verts)
+    assert all(max(map(abs, f.normal)) > .99999 for f in bm.faces if f != cap)
+    assert ops.ngon_translate(distance=-.1) == {'FINISHED'}
+    assert all(abs((v.co-origin).dot(cap.normal) + .35) < 1e-5 for v in cap.verts)
+
+
+test_cut(False)
+test_cut(True)
+
+bm = setup()
+pick_edge(bm, bm.edges[0])
+assert ops.ngon_slide_cut(depth=1.7) == {'FINISHED'}
+assert len(mesh().faces) == 5 and len(mesh().verts) == 6
+assert all(e.is_manifold for e in bm.edges)
+
+
+for cls in addon.classes:
+    if getattr(cls, 'bl_idname', '').startswith(('mesh.ngon_translate_topology', 'mesh.ngon_move_edge', 'mesh.ngon_rotate_edge')):
+        test_drag(cls)
+
+for operation, params in [(ops.ngon_move_edge_topology, dict(distance=.15)),
+                          (ops.ngon_rotate_edge_topology, dict(angle=.15, axis=(1,0,0)))]:
+    bm = setup([(-1,-1,0),(1,-1,0),(1,1,0),(-1,1,0),(0,0,1)],
+               [(0,1,4),(1,2,4),(2,3,4),(3,0,4),(3,2,1,0)])
+    pick_edge(bm, bm.edges.get([bm.verts[0], bm.verts[1]]))
+    assert operation(**params) == {'FINISHED'}
+    assert len(mesh().verts) == 6 and all(e.is_manifold for e in bm.edges)
+
+
+for adaptive in (False, True):
+    bm = setup()
+    edge = next(e for e in bm.edges if all(v.co.y > 0 and v.co.z > 0 for v in e.verts))
+    pick_edge(bm, edge)
+    move = ops.ngon_move_edge_topology if adaptive else ops.ngon_move_edge
+    rotate = ops.ngon_rotate_edge_topology if adaptive else ops.ngon_rotate_edge
+    assert move(distance=.2) == {'FINISHED'}
+    edge, = [e for e in mesh().edges if e.select]
+    assert all(abs(v.co.y-1.141421) < 1e-5 and abs(v.co.z-v.co.y) < 1e-5 for v in edge.verts)
+    assert rotate(axis=(0,0,1), angle=.2) == {'FINISHED'}
+    edge, = [e for e in mesh().edges if e.select]
+    assert abs((edge.verts[0].co-edge.verts[1].co).y) > .3
+    assert abs(edge.link_faces[0].normal.dot(edge.link_faces[1].normal)) < 1e-5
+
+bm = setup()
+corner(bm, bm.verts[0])
+assert ops.ngon_slide_cut(depth=.25) == {'FINISHED'}
+assert ops.ngon_translate_topology(distance=-1.3) == {'FINISHED'}
+assert len(mesh().faces.active.verts) == 6
+assert ops.ngon_translate_topology(distance=1.3) == {'FINISHED'}
+assert len(mesh().faces.active.verts) == 3
+
+# A tall box permits extreme tilts without hitting the bottom first.
+bm = setup()
+for v in bm.verts:
+    if v.co.z < 0:
+        v.co.z = -100
+coords = [v.co.copy() for v in bm.verts]
+for rotate in (ops.ngon_rotate, ops.ngon_rotate_topology):
+    assert rotate(angle=1.55) == {'CANCELLED'}
+    assert coords == [v.co for v in mesh().verts]
 
 
 bm = setup()
