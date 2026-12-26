@@ -6,7 +6,7 @@ from .face_rotate import RotationDrag
 from .face_rotate_topology import RotationSession
 from .face_translate import TranslationDrag
 from .island_preview import IslandPreview
-from .edge_grab import EdgeGrab
+from .edge_grab import EdgeGrab, cursor_offset
 from ..geometry.constraints import fit, plane, rotation_limit
 from ..geometry.planes import Plane, dot
 from ..geometry.slide import clip_slide
@@ -28,51 +28,9 @@ def selected_edge(bm, allow_flat=False):
 
 
 class EdgeSession(RotationSession):
-    def flex_patch(self, moves):
-        """Split only panels that would otherwise warp at a moved endpoint."""
-        verts = list(self.verts)
-        ids = {v: i for i, v in enumerate(verts)}
-        points = [moves.get(v, v.co) for v in verts]
-        loops = {i: [ids[v] for v in f.verts] for i, f in enumerate(self.faces)}
-        overrides = {}
-        for i, face in enumerate(self.faces):
-            if not any(v in moves for v in face.verts):
-                continue
-            ring = loops[i]
-            if len(ring) > 3:
-                if self.triangles is None:
-                    self.triangles = {}
-                    for tri in self.bm.calc_loop_triangles():
-                        if tri[0].face in self.planes:
-                            self.triangles.setdefault(tri[0].face, []).append([loop.vert for loop in tri])
-                # Keep the original face key on the part touching the
-                # selected edge so selection and attributes follow it.
-                parts = [[ids[v] for v in tri] for tri in sorted(
-                    self.triangles[face], key=lambda tri: not moves.keys() <= set(tri))]
-            else:
-                parts = [ring]
-            for part, triangle in enumerate(parts):
-                a, b, c = (points[j] for j in triangle)
-                normal = (b-a).cross(c-a)
-                # A warped n-gon's existing triangles can face away from
-                # its average normal. Test the actual change in orientation.
-                x, y, z = (verts[j].co for j in triangle)
-                if normal.dot((y-x).cross(z-x)) <= 0:
-                    raise ValueError("Triangle flipped")
-                support = Plane.through(normal, a)
-                if not part and all(abs(dot(support.normal, points[j])-support.offset) < 1e-6
-                                    for j in ring):
-                    overrides[i] = support
-                    break
-                key = i if not part else (i, part)
-                loops[key] = triangle
-                overrides[key] = support
-        return self.build(points, loops, overrides[0], overrides, local=True)
-
     def __init__(self, bm, edge):
         first, self.second = edge.link_faces
         super().__init__(bm, first)
-        self.triangles = None
         self.second_index = self.faces.index(self.second)
         if self.solid:
             from itertools import combinations
@@ -199,27 +157,46 @@ class EdgeEdit:
 
 
 class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
+    bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
     hint = "G: slide   X/Y/Z: local axis   D: bisector   P: toggle parallel   "
     parallel: bpy.props.BoolProperty(name="Keep Face Normals", default=False)
     direction: bpy.props.EnumProperty(name="Direction", items=[
         ('D', "Bisector", "Between adjacent face normals"),
+        ('VIEW', "View", "Move toward the mouse"),
         ('X', "Local X", ""), ('Y', "Local Y", ""), ('Z', "Local Z", "")])
 
     def begin_drag(self, context):
         self.setup_edge(self.bm)
-        self.direction = 'D'
+        self.direction = 'VIEW' if self.adaptive else 'D'
+        self.offset = (0,0,0)
+        self.delta = Vector((0,0))
+        self.drag_context = context
+        self.midpoint = sum((v.co for v in self.edge.verts), Vector()) / 2
         self.units_per_pixel = self.edge.calc_length() / 200
 
     def handle_motion(self, event):
         if event.type == 'P' and event.value == 'PRESS':
             self.parallel = not self.parallel
-            return True
-        if event.type in {'X', 'Y', 'Z', 'D'} and event.value == 'PRESS':
-            self.direction = event.type
-            return True
-        return TranslationDrag.handle_motion(self, event)
+        elif event.type in {'X', 'Y', 'Z', 'D'} and event.value == 'PRESS':
+            self.direction = 'VIEW' if self.direction == event.type else event.type
+        elif event.type == 'MOUSEMOVE':
+            mouse = Vector((event.mouse_x, event.mouse_y))
+            self.delta += (mouse-self.last_mouse) * (.1 if event.shift else 1)
+            self.last_mouse = mouse
+        else:
+            return False
+        if self.direction == 'D':
+            self.distance = self.delta.x * self.units_per_pixel
+        else:
+            lock = None if self.direction == 'VIEW' else self.direction
+            move = cursor_offset(self.drag_context, self.midpoint, self.delta, lock)
+            self.offset = move
+            self.distance = move.length if not lock else move['XYZ'.index(lock)]
+        return True
 
     def move_axis(self):
+        if self.direction == 'VIEW':
+            return Vector(self.offset).normalized()
         a, b = self.edge.link_faces
         return ((a.normal + b.normal).normalized() if self.direction == 'D' else
                 Vector(tuple(float(k == self.direction) for k in 'XYZ')))
@@ -236,19 +213,40 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
             moves = self.direct_moves()
             if moves:
                 return self.session.flex_patch(moves)
-        targets = self.targets()
         try:
-            return self.session.transform(targets, self.limit)
+            targets = self.targets()
+        except ValueError:
+            if self.parallel or self.direction == 'D':
+                raise
+            return self.session.flex_patch(self.endpoint_moves())
+        try:
+            result = self.session.transform(targets, self.limit)
         except ValueError:
             if self.parallel:
                 raise
             return self.session.flex_patch(self.endpoint_moves())
+        if self.parallel or self.direction == 'D':
+            return result
+        # Keep clean plane intersections when they hit the requested edge
+        # or remove a panel. Otherwise split locally to follow the mouse.
+        verts, faces = result
+        endpoints = set(faces[0].verts).intersection(faces[self.session.second_index].verts)
+        moves = self.endpoint_moves()
+        if len(faces) < len(self.session.faces) or all(
+                min((v.co-p).length for v in endpoints) < 1e-5 for p in moves.values()):
+            return result
+        try:
+            direct = self.session.flex_patch(moves)
+        except ValueError:
+            return result
+        self.session.delete(verts)
+        return direct
 
     def endpoint_moves(self):
         a, b = self.edge.verts
         tangent = (b.co - a.co).normalized()
         axis = self.move_axis()
-        offset = axis - tangent * axis.dot(tangent)
+        offset = axis if self.adaptive else axis - tangent * axis.dot(tangent)
         if offset.length < 1e-6:
             raise ValueError("Direction is parallel to the edge")
         return {v: v.co + self.distance * offset for v in self.edge.verts}

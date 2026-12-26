@@ -1,8 +1,10 @@
 """Reversible display of a replacement mesh island."""
 import bmesh
+from mathutils.geometry import normal
+from ..geometry.panels import partition, flat
 from ..geometry.constraints import plane, warped
 from ..geometry.intersections import closest_intersection
-from ..geometry.planes import dot
+from ..geometry.planes import Plane, dot
 from ..geometry.topology import validate_patch
 
 
@@ -37,8 +39,48 @@ class IslandSession:
         self.planes = {f: plane(f) for f in self.faces}
         self.warped = {f for f in self.faces if warped(f)}
         self.preview = []
+        self.triangles = None
         self.solid = None
         self.closed = all(e.is_manifold for e in self.edges)
+
+    def flex_patch(self, moves):
+        """Split only panels that would otherwise warp at a moved endpoint."""
+        verts = list(self.verts)
+        ids = {v: i for i, v in enumerate(verts)}
+        points = [moves.get(v, v.co) for v in verts]
+        co = dict(zip(verts, points))
+        moving = set(moves)
+        loops = {i: [ids[v] for v in f.verts] for i, f in enumerate(self.faces)}
+        overrides = {}
+        for i, face in enumerate(self.faces):
+            if not any(v in moves for v in face.verts):
+                continue
+            ring = list(face.verts)
+            if len(ring) > 3:
+                if self.triangles is None:
+                    self.triangles = {}
+                    for tri in self.bm.calc_loop_triangles():
+                        if tri[0].face in self.planes:
+                            self.triangles.setdefault(tri[0].face, []).append([loop.vert for loop in tri])
+                triangles = self.triangles[face]
+            else:
+                triangles = [ring]
+            for tri in triangles:
+                a, b, c = (co[v] for v in tri)
+                x, y, z = (v.co for v in tri)
+                if (b-a).cross(c-a).dot((y-x).cross(z-x)) <= 0:
+                    raise ValueError("Triangle flipped")
+            parts = partition(ring, triangles, co, moving, keep_stationary=face in self.warped)
+            # Keep selection on the piece that owns the moved edge.
+            parts.sort(key=lambda piece: not moving.issubset(piece))
+            for part, piece in enumerate(parts):
+                key = i if not part else (i, part)
+                loops[key] = [ids[v] for v in piece]
+                if moving.isdisjoint(piece) and not flat(piece, co):
+                    overrides[key] = None  # pre-existing warped portion, copied in place
+                else:
+                    overrides[key] = Plane.through(normal([co[v] for v in piece]), co[piece[0]])
+        return self.build(points, loops, overrides[0], overrides, local=True)
 
     def build(self, points, faces, target, overrides=None, *, local=False):
         supports = {}
@@ -65,7 +107,7 @@ class IslandSession:
                 f = self.bm.faces.new([verts[i] for i in ids])
                 f.normal_update()
                 expected = supports[idx]
-                if dot(f.normal, expected.normal) < 0.99999:
+                if expected is not None and dot(f.normal, expected.normal) < 0.99999:
                     raise ValueError("Reversed face")
                 new[idx] = f
             edges = {e for v in verts for e in v.link_edges}
@@ -74,7 +116,7 @@ class IslandSession:
                 raise ValueError("Invalid corner fan")
             # A local endpoint edit copies all other polygons unchanged.
             # Don't project or reject unrelated pre-existing warped faces.
-            changed = [new[k] for k in overrides] if local else new.values()
+            changed = [new[k] for k, p in overrides.items() if p is not None] if local else new.values()
             validate_patch(edges, changed, {})
             return verts, new
         except Exception:

@@ -1,13 +1,38 @@
 """Additional edge grab modes. Each mode starts from the untouched selection."""
 import bpy
 import bmesh
-from bpy_extras.view3d_utils import region_2d_to_location_3d, location_3d_to_region_2d
+from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 from .common import check_mesh
 from .planarize import relax_planes
 from ..geometry.constraints import warped
 from ..geometry.panels import partition
 from ..geometry.topology import commit, index_mesh
+
+
+def cursor_offset(context, center, delta, lock=None):
+    """Unproject screen pixels at the selection depth in object space."""
+    region = next(r for r in context.area.regions if r.type == 'WINDOW')
+    view = context.region_data or context.space_data.region_3d
+    matrix = view.perspective_matrix @ context.edit_object.matrix_world
+    clip = matrix @ center.to_4d()
+    if abs(clip.w) < 1e-8:
+        return Vector()
+    size = Vector((region.width/2, region.height/2))
+    if lock:
+        axis = Vector(tuple(float(k == lock) for k in 'XYZ'))
+        direction = matrix @ Vector((*axis, 0))
+        # Derivative of the projected local axis, in pixels per local unit.
+        ray = (direction.xy - clip.xy * (direction.w/clip.w)) / clip.w
+        ray = Vector((ray.x*size.x, ray.y*size.y))
+        if ray.length > 1e-4:
+            return axis * (delta.dot(ray)/ray.length_squared)
+        scale = max(matrix[0].xyz.length*size.x, matrix[1].xyz.length*size.y, 1e-6)
+        return axis * (delta.x * abs(clip.w) / scale)
+    clip.x += delta.x * clip.w / size.x
+    clip.y += delta.y * clip.w / size.y
+    point = matrix.inverted_safe() @ clip
+    return point.xyz / point.w - center if abs(point.w) > 1e-8 else Vector()
 
 
 def rails(edges, positive):
@@ -42,7 +67,7 @@ def rails(edges, positive):
     return result
 
 
-def patch_move(bm, mode, offset, amount, adaptive, flatten=True, vertex=False):
+def patch_move(bm, mode, offset, amount, adaptive, flatten=True, vertex=False, weld=False):
     edges = {e for e in bm.edges if e.select}
     verts = {v for v in bm.verts if v.select} if vertex else {v for e in edges for v in e.verts}
     if not verts:
@@ -62,9 +87,20 @@ def patch_move(bm, mode, offset, amount, adaptive, flatten=True, vertex=False):
     elif mode == 'SLIDE':
         for v, w in rails(edges, amount >= 0).items():
             v.co = v.co.lerp(w.co, abs(amount))
-    elif mode == 'FREE':
+    elif mode == 'FREE' or Vector(offset).length_squared > 0:
         for v in verts:
             v.co += Vector(offset)
+        if mode == 'PUSH' and vertex and adaptive and weld:
+            v, = verts
+            dest = next((e.other_vert(v) for e in v.link_edges if e.calc_length() < 1e-6), None)
+            if dest is not None:
+                bmesh.ops.weld_verts(bm, targetmap={v: dest})
+                dest.select_set(True)
+                bm.select_history.clear()
+                bm.select_history.add(dest)
+                verts = {dest}
+                faces = set(dest.link_faces)
+                original = {w: w.co.copy() for f in faces for w in f.verts}
     else:
         for v in verts:
             v.co += v.normal * amount
@@ -115,6 +151,7 @@ class EdgeGrab:
                 self.report({'WARNING'}, "Select one surface vertex")
                 return {'CANCELLED'}
         elif not edges or (len(edges) == 1 and edges[0].is_manifold):
+            self.last_mouse = Vector((event.mouse_x, event.mouse_y))
             return super().invoke(context, event)
         try:
             check_mesh(self.mesh, self.bm)
@@ -130,6 +167,7 @@ class EdgeGrab:
         self.patch = True
         self.patch_error = ""
         self.grab_mode = mode
+        self.weld = False
         self.edges_selected = {e for e in self.bm.edges if e.select}
         vertices = ([v for v in self.bm.verts if v.select] if self.vertex else
                     {v for e in self.edges_selected for v in e.verts})
@@ -139,14 +177,16 @@ class EdgeGrab:
         self.units_per_pixel = sum(e.calc_length() for e in scale_edges)/len(scale_edges)/200
         self.last_mouse = Vector((event.mouse_x, event.mouse_y))
         self.delta = Vector((0, 0))
-        self.lock = None
+        self.lock = 'D' if mode == 'PUSH' and not self.adaptive else None
         self.offset = (0, 0, 0)
         self.factor = self.distance = 0
         self.patch_status(context)
 
     def patch_status(self, context, error=""):
-        label = {'PUSH': "Push/Pull   G: slide", 'SLIDE': "Restricted slide   G: free move",
+        label = {'PUSH': f"Push/Pull ({self.lock or 'View'})   X/Y/Z: local   D: normal   G: slide", 'SLIDE': "Restricted slide   G: free move",
                  'FREE': "Free move   X/Y/Z: axis   Confirm to planarize"}[self.grab_mode]
+        if self.grab_mode == 'PUSH' and self.vertex and self.adaptive:
+            label += "   Ctrl: weld to neighbor"
         context.area.header_text_set((error or label) + "   Shift: fine   Enter: confirm   Esc: cancel")
 
     def reset_patch(self):
@@ -154,21 +194,29 @@ class EdgeGrab:
             v.co = p
         self.bm.normal_update()
 
-    def patch_preview(self, context):
+    def patch_preview(self, context, snap=False):
         self.reset_patch()
         self.patch_error = ""
-        if self.grab_mode == 'FREE':
-            world = context.edit_object.matrix_world
-            region = next(r for r in context.area.regions if r.type == 'WINDOW')
-            view = context.region_data or context.space_data.region_3d
-            center = world @ (sum(self.coords.values(), Vector()) / len(self.coords))
-            origin = Vector((region.width/2, region.height/2))
-            def project(p):
-                return region_2d_to_location_3d(region, view, p, center)
-            offset = world.to_3x3().inverted_safe() @ (project(origin+self.delta)-project(origin))
-            if self.lock:
-                axis = 'XYZ'.index(self.lock)
-                offset = Vector(tuple(offset[i] if i == axis else 0 for i in range(3)))
+        self.weld = False
+        if self.grab_mode == 'FREE' or (self.grab_mode == 'PUSH' and self.lock != 'D'):
+            center = sum(self.coords.values(), Vector()) / len(self.coords)
+            offset = cursor_offset(context, center, self.delta, self.lock)
+            if snap and self.vertex and self.adaptive and self.grab_mode == 'PUSH' and not self.lock:
+                v, = self.coords
+                region = next(r for r in context.area.regions if r.type == 'WINDOW')
+                view = context.region_data or context.space_data.region_3d
+                def project(p):
+                    return location_3d_to_region_2d(region, view, context.edit_object.matrix_world @ p)
+                dest = project(center+offset)
+                best = 14
+                for edge in v.link_edges:
+                    point = edge.other_vert(v).co
+                    screen = project(point)
+                    if screen is not None and dest is not None and (screen-dest).length < best:
+                        best = (screen-dest).length
+                        offset = point-center
+                        self.weld = True
+            self.distance = 0
             self.offset = offset
             for v in self.coords:
                 v.co += offset
@@ -202,6 +250,7 @@ class EdgeGrab:
                 except ValueError as exc:
                     self.patch_error = str(exc) + "   G: free move"
         else:
+            self.offset = (0, 0, 0)
             self.distance = self.delta.x * self.units_per_pixel
             for v in self.coords:
                 v.co += self.directions[v] * self.distance
@@ -217,7 +266,7 @@ class EdgeGrab:
         amount = self.factor if mode == 'SLIDE' else self.distance
         try:
             commit(bm, lambda m: patch_move(m, mode, self.offset, amount, self.adaptive,
-                                           vertex=self.vertex))
+                                           vertex=self.vertex, weld=getattr(self,'weld',False)))
         except ValueError:
             if mode not in {'FREE', 'SLIDE'}:
                 raise
@@ -251,9 +300,10 @@ class EdgeGrab:
             mouse = Vector((event.mouse_x, event.mouse_y))
             self.delta += (mouse-self.last_mouse) * (.1 if event.shift else 1)
             self.last_mouse = mouse
-            self.patch_preview(context)
+            self.patch_preview(context, getattr(event, 'ctrl', False))
         elif event.value == 'PRESS':
-            if self.grab_mode == 'FREE' and event.type in {'X','Y','Z'}:
+            if (self.grab_mode in {'FREE','PUSH'} and event.type in {'X','Y','Z'}
+                    or self.grab_mode == 'PUSH' and event.type == 'D'):
                 self.lock = None if self.lock == event.type else event.type
                 self.patch_preview(context)
             elif event.type in {'LEFTMOUSE','RET','NUMPAD_ENTER'}:

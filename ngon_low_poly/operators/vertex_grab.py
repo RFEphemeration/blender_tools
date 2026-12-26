@@ -10,6 +10,7 @@ class VertexGrab(EdgeGrab, PlaneDrag):
     adaptive = False
     bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
     distance: bpy.props.FloatProperty(name="Distance", subtype='DISTANCE', default=.1)
+    weld: bpy.props.BoolProperty(name="Weld to Neighbor", options={'SKIP_SAVE'})
 
     def refresh(self, context):
         self.bm.normal_update()

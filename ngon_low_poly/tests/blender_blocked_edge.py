@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import bpy
+from mathutils import Vector
 import bmesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -32,6 +33,8 @@ def check(slide, pixels):
         tool.face = tool.reference_face(bm)
         tool.capture_geometry()
         tool.begin_drag(ctx)
+        tool.direction = 'D'
+        tool.last_mouse = Vector((0,0))
         tool.grab_mode = 'PUSH'
         tool.pixels = tool.last_x = tool.distance = 0
         tool.offset = (0,0,0)
@@ -46,6 +49,9 @@ def check(slide, pixels):
         assert tool.modal(ctx, event('LEFTMOUSE', pixels)) == {'FINISHED'}
         assert sorted(tuple(v.co) for v in bm.verts if v.select) == preview
         assert all(e.is_manifold for e in bm.edges)
+        if not slide:
+            # The old fallback exposed 12 diagonals on this 25-face mesh.
+            assert len(bm.faces) <= 33
         print('GG' if slide else 'G', pixels, 'left click passed')
     finally:
         bm.free()
