@@ -1,12 +1,16 @@
 """Compare an inset lid tilt and lift through Blender's registered operators."""
 from pathlib import Path
 import sys
+from math import atan
+from mathutils import Vector
 import bpy
 import bmesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ngon_low_poly as addon
 from ngon_low_poly.geometry.constraints import warped
+from ngon_low_poly.geometry.topology import index_mesh
+from ngon_low_poly.operators.face_rotate import FaceRotationDrag
 
 addon.register()
 ops = bpy.ops.mesh
@@ -47,3 +51,60 @@ for planar in (False, True):
             ops.face_make_planar(repeat=20)
             print('After one repair', count())
     bpy.ops.object.mode_set(mode='OBJECT')
+
+# Sweep a raised inset through a single-corner and a two-corner lock.
+bm = bmesh.new()
+bmesh.ops.create_cube(bm, size=2)
+bmesh.ops.bevel(bm, geom=list(bm.edges) + list(bm.verts), offset=.15,
+                segments=1, affect='EDGES')
+bm.normal_update()
+top = max(bm.faces, key=lambda f: f.normal.z)
+bmesh.ops.inset_individual(bm, faces=[top], thickness=.18, depth=.07)
+index_mesh(bm)
+drag = FaceRotationDrag()
+drag.bm, drag.face, drag.use_center = bm, top, True
+drag.capture_geometry()
+for axis in [(1, 0, 0), (1, .01, 0), (1, .3, 0)]:
+    drag.axis = axis
+    samples = {}
+    for px in [*range(85, 131), *range(130, 84, -1)]:
+        drag.angle = atan(px / 220)
+        drag.resolve_amount()
+        if px in samples:
+            assert abs(samples[px] - drag.angle) < 1e-5
+        elif px > 85:
+            assert -1e-5 < drag.angle - samples[px - 1] < .005, (axis, px)
+        samples[px] = drag.angle
+    assert samples[130] > .41
+    drag.restore()
+
+# Pull each corner and edge through the inset height. Blender's choice
+# of implicit quad diagonal must not change which side can be repaired.
+for vertex in (True, False):
+    move = ops.ngon_move_vertex_topology if vertex else ops.ngon_move_edge_topology
+    for item in (top.verts if vertex else top.edges):
+        data = bpy.data.meshes.new('Inset')
+        bm.to_mesh(data)
+        obj = bpy.data.objects.new('Inset', data)
+        bpy.context.collection.objects.link(obj)
+        bpy.ops.object.select_all(action='DESELECT')
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.mode_set(mode='EDIT')
+        ops.select_mode(type='VERT' if vertex else 'EDGE')
+        ops.select_all(action='DESELECT')
+        trial = bmesh.from_edit_mesh(data)
+        index_mesh(trial)
+        (trial.verts if vertex else trial.edges)[item.index].select_set(True)
+        delta = Vector((.01, .01, -.27))
+        expected = [v.co + delta for v in trial.verts if v.select]
+        assert len(expected) == (1 if vertex else 2)
+        assert move(grab_mode='FREE', offset=delta) == {'FINISHED'}
+        assert len(trial.faces) == len(bm.faces) + (3 if vertex else 2)
+        assert count() == 0
+        assert all(any(v.select and (v.co-p).length < 1e-6 for v in trial.verts)
+                   for p in expected)
+        bpy.ops.object.mode_set(mode='OBJECT')
+bm.free()
+print("Raised inset pivot sweeps and free grabs passed")
+addon.unregister()
