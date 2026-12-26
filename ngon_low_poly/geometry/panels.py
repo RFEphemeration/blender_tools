@@ -22,6 +22,29 @@ def check_triangle(triangle, original, co):
         raise ValueError("Triangle flipped")
 
 
+def checked_tessellation(face, triangles, original, co):
+    """An uncut convex quad has two valid source tessellations."""
+    try:
+        for tri in triangles:
+            check_triangle(tri, original, co)
+        return triangles
+    except ValueError:
+        if len(face.verts) != 4 or not flat(list(face.verts), original):
+            raise
+        a, b, c, d = face.verts
+        # Use the other diagonal only if it was interior before the move.
+        if a in triangles[0] and c in triangles[0]:
+            a, b, c, d = b, c, d, a
+        alternative = [[a, b, c], [c, d, a]]
+        axis = normal([original[v] for v in face.verts])
+        for tri in alternative:
+            x, y, z = (original[v] for v in tri)
+            if (y-x).cross(z-x).dot(axis) <= 0:
+                raise
+            check_triangle(tri, original, co)
+        return alternative
+
+
 def flat(ring, co):
     if len(ring) == 3:
         return True

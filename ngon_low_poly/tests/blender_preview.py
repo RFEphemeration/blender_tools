@@ -224,6 +224,25 @@ for axis in [(1, 0, 0), (1, .01, 0), (1, .3, 0)]:
         samples[px] = drag.angle
     assert samples[130] > .41
     drag.restore()
+
+# Pull each corner and edge through the inset height. Blender's choice
+# of implicit quad diagonal must not change which side can be repaired.
+from ngon_low_poly.geometry.grab import commit_grab
+from ngon_low_poly.geometry.constraints import warped
+for vertex in (True, False):
+    for item in (top.verts if vertex else top.edges):
+        item.select_set(True)
+        trial = bm.copy()
+        item.select_set(False)
+        index_mesh(trial)
+        delta = Vector((.01, .01, -.27))
+        expected = [v.co + delta for v in trial.verts if v.select]
+        assert commit_grab(trial, 'FREE', delta, 0, True, vertex=vertex, weld=False)
+        assert len(trial.faces) == len(bm.faces) + (3 if vertex else 2)
+        assert not any(warped(f) for f in trial.faces)
+        assert all(any(v.select and (v.co-p).length < 1e-6 for v in trial.verts)
+                   for p in expected)
+        trial.free()
 bm.free()
 print("Raised inset pivot sweeps passed")
 addon.unregister()

@@ -3,7 +3,7 @@ import bmesh
 from mathutils import Vector
 from .constraints import warped
 from .limits import CONTACT
-from .panels import check_triangle, split_bent_panels, tessellate
+from .panels import checked_tessellation, split_bent_panels, tessellate
 from .relax import relax_planes
 from .topology import commit, index_mesh
 
@@ -128,9 +128,8 @@ def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False
     if bent and split:
         if source is not None:
             co = {v: v.co for v in original}
-            for tris in source.values():
-                for tri in tris:
-                    check_triangle(tri, original, co)
+            for face, tris in source.items():
+                source[face] = checked_tessellation(face, tris, original, co)
             panels = {f: source[f] for f in bent}
         else:
             panels = tessellate(bm, bent)
