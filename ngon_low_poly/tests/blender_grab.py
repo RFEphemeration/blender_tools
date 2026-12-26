@@ -117,4 +117,24 @@ rail.edges.new((a,c))
 assert view.snap_neighbor(a, Vector((0,0))) is None
 rail.free()
 print("Perspective slide and edge-on snap passed")
+# Two disjoint selections land on one continuous row. The middle edge
+# must remain unselected and the active edge must follow the slide.
+from ngon_low_poly.geometry.grab import commit_grab
+grid = bmesh.new()
+rows = [[grid.verts.new((x,y,0)) for x in range(4)] for y in range(3)]
+for a, b in zip(rows, rows[1:]):
+    for x in range(3):
+        grid.faces.new([a[x], a[x+1], b[x+1], b[x]])
+index_mesh(grid)
+for x in (2, 0):
+    edge = grid.edges.get(rows[0][x:x+2])
+    edge.select_set(True)
+    grid.select_history.add(edge)
+assert commit_grab(grid, 'SLIDE', (0,0,0), 1, True, vertex=False, weld=False)
+assert sum(e.select for e in grid.edges) == 2
+assert not grid.edges.get(rows[1][1:3]).select
+assert grid.select_history.active == grid.edges.get(rows[1][:2])
+validate(grid, {})
+grid.free()
+print("Disjoint slide selection passed")
 addon.unregister()

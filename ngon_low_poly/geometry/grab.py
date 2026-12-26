@@ -2,6 +2,7 @@
 import bmesh
 from mathutils import Vector
 from .constraints import warped
+from .limits import CONTACT
 from .panels import check_triangle, split_bent_panels, tessellate
 from .relax import relax_planes
 from .topology import commit, index_mesh
@@ -39,6 +40,35 @@ def rails(edges, positive):
     return result
 
 
+def weld_selection(bm, destinations, edges=()):
+    """Remap the selected features, never incidental edges between them."""
+    survivors = set(destinations.values())
+    active = bm.select_history.active
+    pairs = []
+    for edge in sorted(edges, key=lambda e: (e == active, e.index)):
+        a, b = (destinations[v] for v in edge.verts)
+        if a != b:
+            pairs.append((a, b))
+    bmesh.ops.weld_verts(bm, targetmap=destinations)
+    index_mesh(bm)
+    bm.select_history.clear()
+    # BMesh can propagate selection onto adjacent edges during a weld.
+    for edge in {e for v in survivors for e in v.link_edges}:
+        if edge.select:
+            edge.select_set(False)
+    for vertex in survivors:
+        vertex.select_set(True)
+    if not pairs and len(survivors) == 1:
+        bm.select_history.add(next(iter(survivors)))
+    for pair in pairs:
+        edge = bm.edges.get(pair)
+        if edge is None:
+            raise ValueError("Weld would disconnect the selected chain")
+        edge.select_set(True)
+        bm.select_history.add(edge)
+    return survivors
+
+
 def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False, weld=False):
     edges = {e for e in bm.edges if e.select}
     verts = {v for v in bm.verts if v.select} if vertex else {v for e in edges for v in e.verts}
@@ -55,54 +85,42 @@ def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False
     source = (tessellate(bm, faces) if repair == 'split' and
               not (mode == 'SLIDE' and abs(amount) == 1) else None)
     twisted = {f for f in source or () if warped(f)}
-    if mode == 'SLIDE' and vertex:
-        v, = verts
-        if not v.link_edges:
-            raise ValueError("Select a connected vertex")
-        w = max((e.other_vert(v) for e in v.link_edges),
-                key=lambda w: (w.co-v.co).normalized().dot(Vector(offset)))
-        destinations = {v: w}
-    elif mode == 'SLIDE':
-        destinations = rails(edges, amount >= 0)
+    destinations = None
+    if mode == 'SLIDE':
+        if vertex:
+            v, = verts
+            if not v.link_edges:
+                raise ValueError("Select a connected vertex")
+            direction = Vector(offset)
+            w = max((e.other_vert(v) for e in v.link_edges),
+                    key=lambda w: (w.co-v.co).normalized().dot(direction))
+            destinations = {v: w}
+        else:
+            destinations = rails(edges, amount >= 0)
+        if abs(amount) < 1:
+            for v, w in destinations.items():
+                v.co = v.co.lerp(w.co, abs(amount))
+            destinations = None
+        elif not adaptive:
+            raise ValueError("Enable topology changes to weld at a slide endpoint")
     elif mode == 'FREE' or Vector(offset).length_squared > 0:
+        delta = Vector(offset)
         for v in verts:
-            v.co += Vector(offset)
+            v.co += delta
         if mode == 'PUSH' and vertex and adaptive and weld:
             v, = verts
-            dest = next((e.other_vert(v) for e in v.link_edges if e.calc_length() < 1e-6), None)
-            if dest is not None:
-                bmesh.ops.weld_verts(bm, targetmap={v: dest})
-                dest.select_set(True)
-                bm.select_history.clear()
-                bm.select_history.add(dest)
-                verts = {dest}
-                faces = set(dest.link_faces)
-                original = {w: w.co.copy() for f in faces for w in f.verts}
+            dest = next((e.other_vert(v) for e in v.link_edges if e.calc_length() < CONTACT), None)
+            if dest is None:
+                raise ValueError("No connected vertex at the weld position")
+            destinations = {v: dest}
     else:
         for v in verts:
             v.co += v.normal * amount
-    if mode == 'SLIDE':
-        if abs(amount) >= 1:
-            if not adaptive:
-                raise ValueError("Enable topology changes to weld at a slide endpoint")
-            verts = set(destinations.values())
-            bmesh.ops.weld_verts(bm, targetmap=destinations)
-            bm.select_history.clear()
-            for dest in verts:
-                dest.select_set(True)
-            if vertex:
-                bm.select_history.add(dest)
-            else:
-                for e in bm.edges:
-                    if all(v in verts for v in e.verts):
-                        e.select_set(True)
-            faces = {f for v in verts for f in v.link_faces}
-            index_mesh(bm)
-            if split:
-                original = {w: w.co.copy() for f in faces for w in f.verts}
-        else:
-            for v, w in destinations.items():
-                v.co = v.co.lerp(w.co, abs(amount))
+    if destinations:
+        verts = weld_selection(bm, destinations, edges)
+        faces = {f for v in verts for f in v.link_faces}
+        if split:
+            original = {w: w.co.copy() for f in faces for w in f.verts}
     bm.normal_update()
     if repair == 'keep':
         return

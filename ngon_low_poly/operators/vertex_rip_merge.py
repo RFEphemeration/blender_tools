@@ -3,6 +3,8 @@ import bmesh
 from .common import MeshEdit, corner
 from .vertex_slide import slide
 from ..geometry.topology import commit
+from ..geometry.grab import weld_selection
+from ..geometry.limits import PLANAR
 
 
 def rip(mesh, i, j, distance):
@@ -41,9 +43,9 @@ class VertexRipMerge(MeshEdit, bpy.types.Operator):
             def weld(mesh):
                 source, dest = mesh.verts[i], mesh.verts[j]
                 changed = [f for f in source.link_faces if dest not in f.verts
-                           and abs((dest.co-source.co).dot(f.normal)) > 1e-5]
+                           and abs((dest.co-source.co).dot(f.normal)) > PLANAR]
                 if len(changed) > 1:
                     raise ValueError("Merge would change multiple face planes")
-                bmesh.ops.weld_verts(mesh, targetmap={source: dest})
+                weld_selection(mesh, {source: dest})
 
             commit(bm, weld)
