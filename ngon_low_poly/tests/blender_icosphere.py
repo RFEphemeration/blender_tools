@@ -1,5 +1,6 @@
 """Rotate a triangular facet without opening remote high-valence corners."""
 from pathlib import Path
+from math import dist
 import sys
 
 import bpy
@@ -7,6 +8,7 @@ import bmesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ngon_low_poly as addon
+from ngon_low_poly.geometry import solid
 from ngon_low_poly.geometry.constraints import plane
 from ngon_low_poly.geometry.planes import dot
 from ngon_low_poly.geometry.topology import index_mesh, validate
@@ -26,6 +28,21 @@ bm.faces.active = face
 session = RotationSession(bm, face)
 assert session.convex
 assert max(abs(dot(n, v.co)-d) for f, (n,d) in session.planes.items() for v in f.verts) < 1e-12
+# Compare the bounded batch implementation against the scalar reference
+# including face source keys and winding, not just the final vertex count.
+targets = [plane(face).rotated((1,0,0), face.calc_center_median(), a)
+           for a in (.01, -.04, .06)]
+threshold = solid.BATCH_THRESHOLD
+try:
+    solid.BATCH_THRESHOLD = 10**9
+    reference = RotationSession(bm, face)
+    expected = [reference.solid.cut(t) for t in targets]
+finally:
+    solid.BATCH_THRESHOLD = threshold
+for target, (coords, rings) in zip(targets, expected):
+    points, loops = session.solid.cut(target)
+    assert loops == rings and len(coords) == len(points)
+    assert max(dist(p,q) for p,q in zip(points, coords)) < 1e-10
 remote = [v.co.copy() for v in bm.verts if v not in face.verts]
 for angle in (.01, .02, .03, .04, .05, .06, -.04):
     target = plane(face).rotated((1,0,0), face.calc_center_median(), angle)
