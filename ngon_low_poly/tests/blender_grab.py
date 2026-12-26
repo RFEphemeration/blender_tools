@@ -74,4 +74,18 @@ assert ops.ngon_move_edge_topology(direction='Z',distance=.1) == {'FINISHED'}
 edge, = [e for e in bm.edges if e.select]
 assert all(abs(v.co.z-1.1)<1e-5 and abs(v.co.y-1)<1e-5 for v in edge.verts)
 print('Local axes and vertex weld passed')
+for vertex in (True, False):
+    bm, v = cube()
+    if vertex:
+        command = ops.ngon_move_vertex_topology
+    else:
+        next(iter(v.link_edges)).select_set(True)
+        command = ops.ngon_move_edge_topology
+    assert command(grab_mode='SLIDE', factor=1, offset=(-1,0,0)) == {'FINISHED'}
+    index_mesh(bm)
+    validate(bm, {})
+    assert len(bm.verts) == (7 if vertex else 6)
+    assert sum(v.select for v in bm.verts) == (1 if vertex else 2)
+    assert all(e.is_manifold for e in bm.edges)
+print("Slide endpoint welds passed")
 addon.unregister()

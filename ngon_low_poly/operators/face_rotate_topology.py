@@ -4,10 +4,11 @@ from math import dist
 import bpy
 from .face_rotate import RotationDrag, FaceRotationDrag
 from .face_translate import TranslationDrag
+from ..geometry.contacts import rim_contacts
 from ..geometry.strategies import solve_face
 from ..geometry.slide import clip_slide
 from .common import selected
-from .island_preview import TransformSession, IslandPreview
+from .island_preview import TransformSession, IslandPreview, SlideSnap
 from ..geometry.constraints import rotation_limit
 from ..geometry.patch import rebuild
 from ..geometry.limits import CONTACT
@@ -100,7 +101,8 @@ class FaceRotateTopology(IslandPreview, FaceRotationDrag, bpy.types.Operator):
         return self.session.generate(self.target(self.face))
 
 
-class FaceTranslateTopology(IslandPreview, TranslationDrag, bpy.types.Operator):
+class FaceTranslateTopology(SlideSnap, IslandPreview, TranslationDrag, bpy.types.Operator):
+    hint = "Move left/right   Ctrl: snap to vertex   "
     bl_idname = "mesh.ngon_translate_topology"
     bl_label = "Translate Face with Topology Changes"
 
@@ -118,6 +120,10 @@ class FaceTranslateTopology(IslandPreview, TranslationDrag, bpy.types.Operator):
     def begin_drag(self, context):
         self.session = RotationSession(self.bm, self.face)
         TranslationDrag.begin_drag(self, context)
+        n, d = self.session.planes[self.face]
+        self.contacts = [(dot(n, v.co)-d, v.co.copy()) for v in self.session.verts
+                         if v not in self.face.verts]
+        self.contacts.extend((dot(n, p)-d, p) for p in rim_contacts(self.face, self.session.planes))
 
     def generate_preview(self):
         return self.session.translate(self.distance)

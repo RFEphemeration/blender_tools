@@ -83,10 +83,9 @@ def patch_move(bm, mode, offset, amount, adaptive, flatten=True, vertex=False, w
             raise ValueError("Select a connected vertex")
         w = max((e.other_vert(v) for e in v.link_edges),
                 key=lambda w: (w.co-v.co).normalized().dot(Vector(offset)))
-        v.co = v.co.lerp(w.co, abs(amount))
+        destinations = {v: w}
     elif mode == 'SLIDE':
-        for v, w in rails(edges, amount >= 0).items():
-            v.co = v.co.lerp(w.co, abs(amount))
+        destinations = rails(edges, amount >= 0)
     elif mode == 'FREE' or Vector(offset).length_squared > 0:
         for v in verts:
             v.co += Vector(offset)
@@ -104,6 +103,26 @@ def patch_move(bm, mode, offset, amount, adaptive, flatten=True, vertex=False, w
     else:
         for v in verts:
             v.co += v.normal * amount
+    if mode == 'SLIDE':
+        if abs(amount) >= 1:
+            if not adaptive:
+                raise ValueError("Enable topology changes to weld at a slide endpoint")
+            verts = set(destinations.values())
+            bmesh.ops.weld_verts(bm, targetmap=destinations)
+            bm.select_history.clear()
+            for dest in verts:
+                dest.select_set(True)
+            if vertex:
+                bm.select_history.add(dest)
+            else:
+                for e in bm.edges:
+                    if all(v in verts for v in e.verts):
+                        e.select_set(True)
+            faces = {f for v in verts for f in v.link_faces}
+            index_mesh(bm)
+        else:
+            for v, w in destinations.items():
+                v.co = v.co.lerp(w.co, abs(amount))
     bm.normal_update()
     if not flatten:
         return
@@ -123,7 +142,7 @@ class EdgeGrab:
     grab_mode: bpy.props.EnumProperty(name="Grab Mode", options={'SKIP_SAVE'}, items=[
         ('PUSH', "Push/Pull", ""), ('SLIDE', "Slide", ""), ('FREE', "Free", "")])
     offset: bpy.props.FloatVectorProperty(name="Free Offset", subtype='TRANSLATION', options={'SKIP_SAVE'})
-    factor: bpy.props.FloatProperty(name="Slide Factor", min=-.9999, max=.9999, options={'SKIP_SAVE'})
+    factor: bpy.props.FloatProperty(name="Slide Factor", min=-1, max=1, options={'SKIP_SAVE'})
 
     def invoke(self, context, event):
         self.grab_mode = 'PUSH'
@@ -176,6 +195,8 @@ class EdgeGrab:
                  'FREE': f"Free move ({self.lock or 'View'})   X/Y/Z: local   G: push/pull   Confirm to planarize"}[self.grab_mode]
         if self.grab_mode == 'PUSH' and self.vertex and self.adaptive:
             label += "   Weld on confirm" if self.weld else "   Ctrl: weld to neighbor"
+        if self.grab_mode == 'SLIDE' and self.adaptive:
+            label += "   Snapped: weld on confirm" if abs(self.factor) == 1 else "   Ctrl: snap to endpoint"
         context.area.header_text_set((error or label) + "   Shift: fine   Enter: confirm   Esc: cancel")
 
     def reset_patch(self):
@@ -226,12 +247,16 @@ class EdgeGrab:
             if candidates:
                 along, length, w = max(candidates, key=lambda item: item[0])
                 self.factor = min(.9999, max(0, along/length))
+                if snap and self.adaptive and along >= max(.5*length, length-14):
+                    self.factor = 1
                 self.offset = w.co-v.co
                 v.co = v.co.lerp(w.co, self.factor)
             else:
                 self.patch_error = "No visible slide direction"
         elif self.grab_mode == 'SLIDE':
             self.factor = max(-.9999, min(.9999, self.delta.x/200))
+            if snap and self.adaptive and abs(self.delta.x) >= 186:
+                self.factor = 1 if self.delta.x > 0 else -1
             if self.factor:
                 try:
                     for v, w in rails(self.edges_selected, self.factor > 0).items():
@@ -257,7 +282,7 @@ class EdgeGrab:
             commit(bm, lambda m: patch_move(m, mode, self.offset, amount, self.adaptive,
                                            vertex=self.vertex, weld=getattr(self,'weld',False)))
         except ValueError:
-            if mode not in {'FREE', 'SLIDE'}:
+            if mode not in {'FREE', 'SLIDE'} or (mode == 'SLIDE' and abs(amount) == 1):
                 raise
             # Preserve the user's placement if a constrained fit fails.
             # Still reject flipped faces, collapsed edges and invalid fans.
@@ -294,9 +319,9 @@ class EdgeGrab:
             self.delta += (mouse-self.last_mouse) * (.1 if event.shift else 1)
             self.last_mouse = mouse
             self.patch_preview(context, getattr(event, 'ctrl', False))
-        elif (self.vertex and self.adaptive and self.grab_mode == 'PUSH'
+        elif (self.adaptive and (self.grab_mode == 'SLIDE' or self.vertex and self.grab_mode == 'PUSH')
               and event.type in {'LEFT_CTRL', 'RIGHT_CTRL'}):
-            self.patch_preview(context, event.ctrl)
+            self.patch_preview(context, event.value == 'PRESS')
         elif event.value == 'PRESS':
             if (self.grab_mode in {'FREE','PUSH'} and event.type in {'X','Y','Z'}
                     or self.grab_mode == 'PUSH' and event.type == 'D'):

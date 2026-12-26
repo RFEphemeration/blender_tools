@@ -45,8 +45,12 @@ at the current mouse position. Each switch discards the previous preview and sta
 | Keys | Edge and vertex movement |
 | --- | --- |
 | G | With **Allow Topology Changes**, push/pull follows the mouse and can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl near a connected vertex during an unlocked vertex drag to weld on confirmation. |
-| GG | Point toward an incident edge to slide a vertex. Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Movement stops short of the next vertex. |
+| GG | Point toward an incident edge to slide a vertex. Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Hold Ctrl near the endpoint with topology changes enabled to weld on confirmation. |
 | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
+
+Hold Ctrl during adaptive face translation or a planar cut to snap the
+moving plane to a nearby vertex contact. The header shows a successful snap.
+Release Ctrl before confirming to return to the unsnapped position.
 
 Confirm with Enter or left click. Esc restores the original mesh. After
 a slide or free move the tool holds the moved vertices fixed and tries to flatten
@@ -139,7 +143,10 @@ disconnected regions or a pinched boundary.
 Merge and dissolve try to preserve all neighboring planes first. If those
 constraints conflict, adjacent triangles can tilt. Enable **Lock Neighbor
 Normals** to cancel instead. Active mode needs an incident active face.
-With the lock off, Merge can also leave already warped neighbors warped.
+With the lock off, Merge can tilt adjacent panels together to avoid a
+crossing. Turning off **Allow Topology Changes** restricts the edit to
+removing the interior of the selection. Neighbors may move but cannot
+split. Merge can also leave already warped neighbors warped.
 The merged face and previously planar neighbors must remain planar.
 
 **Transfer Face Normal** changes the mesh geometry. **Active Face** keeps

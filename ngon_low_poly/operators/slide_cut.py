@@ -3,7 +3,7 @@ import bpy
 from itertools import combinations
 from mathutils import Vector
 from .interactive import PlaneDrag
-from .island_preview import IslandPreview, IslandSession
+from .island_preview import IslandPreview, IslandSession, SlideSnap
 from ..geometry.planes import Plane
 from ..geometry.slide import clip_slide
 from ..geometry.intersections import closest_intersection
@@ -135,25 +135,29 @@ class CutSession(IslandSession):
         return self.build(points, faces, target)
 
 
-class SlideCut(IslandPreview, PlaneDrag, bpy.types.Operator):
+class SlideCut(SlideSnap, IslandPreview, PlaneDrag, bpy.types.Operator):
     bl_idname = "mesh.ngon_slide_cut"
     bl_label = "Cut and Slide Face"
     bl_description = "Turn one vertex or edge into a sliding planar bevel"
     depth: bpy.props.FloatProperty(name="Depth", min=0, default=0.1, subtype='DISTANCE')
     amount_property = "depth"
-    hint = "Move right to cut   "
+    hint = "Move right to cut   Ctrl: snap to vertex   "
 
     def reference_face(self, bm):
         return feature(bm)[1][0]
 
     def begin_drag(self, context):
-        self.session = CutSession(self.bm)
+        self.session = session = CutSession(self.bm)
+        self.units_per_pixel = session.first_event / 250
+        self.contacts = [] if session.taper else [
+            ((point-session.origin).dot(session.normal)*session.sign, point.copy())
+            for v, point in session.coords.items() if v not in session.removed]
 
     def set_amount(self, pixels):
-        self.depth = max(0, pixels) * self.session.first_event / 250
+        self.depth = max(0, pixels) * self.units_per_pixel
 
     def readout(self):
-        return f"Cut depth {self.depth:.5g}"
+        return f"Cut depth {self.depth:.5g}" + ("  (vertex snap)" if getattr(self, "snapped", False) else "")
 
     def generate_preview(self):
         return self.session.generate(self.depth)

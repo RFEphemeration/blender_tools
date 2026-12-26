@@ -130,6 +130,40 @@ class TransformSession(IslandSession):
         return self.stage(self.patch.propose(moves, collapse))
 
 
+class SlideSnap:
+    """Snap a moving plane to a vertex only if the actual cap reaches it."""
+
+    def handle_motion(self, event):
+        if event.type in {'LEFT_CTRL', 'RIGHT_CTRL'}:
+            self.set_amount(self.pixels)
+        elif not super().handle_motion(event):
+            return False
+        self.snap_requested = (event.value == 'PRESS' if event.type in {'LEFT_CTRL', 'RIGHT_CTRL'}
+                               else getattr(event, 'ctrl', False))
+        return True
+
+    def resolve_amount(self):
+        self.snapped = False
+        requested = getattr(self, self.amount_property)
+        if requested and getattr(self, 'snap_requested', False):
+            candidates = ((abs(value-requested), value, point)
+                          for value, point in self.contacts
+                          if value * requested > 0 and abs(value-requested) <= 14*self.units_per_pixel)
+            for _, value, point in sorted(candidates, key=lambda item: item[0])[:8]:
+                if self.try_amount(value):
+                    cap = self.result[1][self.session.active_index]
+                    if any((v.co-point).length <= PLANAR for v in cap.verts):
+                        self.snapped = True
+                        self.error = ""
+                        self.limited = False
+                        return
+            setattr(self, self.amount_property, requested)
+        super().resolve_amount()
+
+    def readout(self):
+        return super().readout() + ("  (vertex snap)" if getattr(self, 'snapped', False) else "")
+
+
 class IslandPreview:
     def try_amount(self, value):
         if self.result is not None:

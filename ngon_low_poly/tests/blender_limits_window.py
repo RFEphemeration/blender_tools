@@ -114,6 +114,90 @@ def scenario():
         assert state() == original
         print(kind, 'grab cycle passed', flush=True)
 
+    # Snap near an endpoint, release the modifier, then confirm the weld.
+    send('MOUSEMOVE')
+    yield
+    with override():
+        assert bpy.ops.mesh.ngon_move_edge_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    send('G')
+    send('G', value='RELEASE')
+    yield
+    send('MOUSEMOVE', 193)
+    yield
+    def shortest():
+        return min(e.calc_length() for e in mesh().edges)
+    assert shortest() > .01
+    send('LEFT_CTRL', 193)
+    yield
+    assert shortest() < 1e-6, shortest()
+    send('LEFT_CTRL', 193, 'RELEASE')
+    yield
+    assert shortest() > .01
+    send('LEFT_CTRL', 193)
+    yield
+    send('LEFTMOUSE', 193)
+    yield
+    send('LEFT_CTRL', 193, 'RELEASE')
+    yield
+    assert len(mesh().verts) == 6 and shortest() > .01
+    print('Slide snap release and weld passed', flush=True)
+
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add()
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='VERT')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        next(iter(mesh().verts)).select_set(True)
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+    send('MOUSEMOVE')
+    yield
+    original = state()
+    with override():
+        assert bpy.ops.mesh.ngon_slide_cut('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    send('MOUSEMOVE', 243)
+    yield
+    assert sum(not v.hide for v in mesh().verts) == 10
+    send('LEFT_CTRL', 243)
+    yield
+    assert sum(not v.hide for v in mesh().verts) == 7
+    send('LEFT_CTRL', 243, 'RELEASE')
+    yield
+    assert sum(not v.hide for v in mesh().verts) == 10
+    send('ESC')
+    yield
+    assert state() == original
+    print('Cut snap release and cancel passed', flush=True)
+
+    send('MOUSEMOVE')
+    yield
+    with override():
+        assert bpy.ops.mesh.ngon_slide_cut('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    send('MOUSEMOVE', 200)
+    yield
+    send('LEFTMOUSE', 200)
+    yield
+    with override():
+        bpy.ops.mesh.select_mode(type='FACE')
+    send('MOUSEMOVE')
+    yield
+    assert len(mesh().verts) == 10
+    with override():
+        assert bpy.ops.mesh.ngon_translate_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    send('MOUSEMOVE', -17)
+    yield
+    send('LEFT_CTRL', -17)
+    yield
+    assert sum(not v.hide for v in mesh().verts) == 7
+    send('LEFTMOUSE', -17)
+    yield
+    assert len(mesh().verts) == 7
+    print('Translate snapped through three simultaneous vertex contacts', flush=True)
+
 
 steps = scenario()
 

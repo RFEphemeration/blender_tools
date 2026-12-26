@@ -12,7 +12,7 @@ def resolve_rim(faces, planes, target, groups, points, loops):
     for loop in active.loops:
         edge = loop.edge
         a, b = loop.vert, loop.link_loop_next.vert
-        if (not edge.is_manifold or edge.calc_length() > SHORT_EDGE or
+        if (not edge.is_manifold or
                 any(v in used or len(v.link_faces) != 3 or len(groups[v]) != 1
                     for v in (a, b))):
             continue
@@ -22,7 +22,7 @@ def resolve_rim(faces, planes, target, groups, points, loops):
             collapsed[j] = i
             used.update((a, b))
             continue
-        if delta.dot(b.co-a.co) >= 0:
+        if edge.calc_length() > SHORT_EDGE or delta.dot(b.co-a.co) >= 0:
             continue
         opposite = loop.link_loop_radial_next.face
         left, = set(a.link_faces) - {active, opposite}
@@ -89,3 +89,17 @@ def alternate_split(vertex, active, target, planes, corners):
         supports = [target if f == active else planes[f] for f in sorted(group, key=lambda f: f.index)]
         result.append((closest_intersection(vertex.co, supports), group))
     return result
+
+
+def rim_contacts(active, planes):
+    """Vertices exposed when a translating rim edge shrinks to a point."""
+    for edge in active.edges:
+        if not edge.is_manifold or any(len(v.link_faces) != 3 for v in edge.verts):
+            continue
+        fixed = {f for v in edge.verts for f in v.link_faces if f != active}
+        if len(fixed) != 3:
+            continue
+        a, b, c = sorted(fixed, key=lambda f: f.index)
+        if abs(a.normal.cross(b.normal).dot(c.normal)) < 1e-8:
+            continue
+        yield Vector(closest_intersection(edge.verts[0].co, [planes[a], planes[b], planes[c]]))
