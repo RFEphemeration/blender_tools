@@ -130,7 +130,7 @@ def merge(bm, first, second, average, strict=False):
     return merge_faces(bm, bm.faces[first], bm.faces[second], average, strict)
 
 
-def merge_region(bm, indices, active, average, strict=False, local_fit=False):
+def merge_region(bm, indices, active, average, strict=False, local_fit=False, *, flex=False):
     """Dissolve a single disk in one pass, then fit only its surviving rim."""
     faces = [bm.faces[i] for i in indices]
     region = set(faces)
@@ -154,7 +154,7 @@ def merge_region(bm, indices, active, average, strict=False, local_fit=False):
             or len(vertices) - len(edges) + len(faces) != 1):
         raise ValueError("Merge needs one outer boundary without holes or pinched corners")
     pair = len(faces) == 2 and len(edges) - len(rim) == 1
-    if pair and not local_fit:
+    if pair and not (local_fit or flex):
         first, second = faces
         if second.index == active:
             first, second = second, first
@@ -174,8 +174,8 @@ def merge_region(bm, indices, active, average, strict=False, local_fit=False):
     if len(result) != 1 or set(result[0].verts) != boundary:
         raise ValueError("Unable to form one polygon from the selection")
     face = result[0]
-    if local_fit:
-        fit_merge_boundary(bm, face, target)
+    if local_fit or flex:
+        fit_merge_boundary(bm, face, target, flex=flex)
     else:
         fit_region({face}, target, strict)
     face.normal_update()

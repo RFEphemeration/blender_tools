@@ -5,16 +5,17 @@ from .intersections import closest_intersection
 from .panels import partition, split_panel
 
 
-def fit_merge_boundary(bm, face, target):
+def fit_merge_boundary(bm, face, target, *, flex=False):
     rim = set(face.verts)
     neighbors = {f for v in rim for f in v.link_faces if f != face}
-    bent = {f for f in neighbors if warped(f)}
+    bent = neighbors if flex else {f for f in neighbors if warped(f)}
     fixed = {f: plane(f) for f in neighbors if len(f.verts) > 3 and f not in bent}
     constraints = {v: [target, *(fixed[f] for f in v.link_faces if f in fixed)] for v in rim}
     positions = {v: Vector(closest_intersection(v.co, planes)) for v, planes in constraints.items()}
     # A rim can move past a corner of the neighboring panel. Let that
     # corner slide too, subject to the other panels that meet it.
-    for v in {v for f in bent for v in f.verts} - rim:
+    movable = set() if flex else {v for f in bent for v in f.verts} - rim
+    for v in movable:
         constraints[v] = [plane(f) for f in v.link_faces if f not in bent and len(f.verts)>3]
         positions[v] = v.co.copy()
     panels = {f: [] for f in bent}
