@@ -1,4 +1,5 @@
 """Local rail selection, endpoint placement and neighbor repair."""
+from math import isfinite
 import bmesh
 from mathutils import Vector
 from .constraints import warped
@@ -170,6 +171,8 @@ def commit_grab(bm, mode, offset, amount, adaptive, *, vertex, weld):
 def bounded_free_offset(bm, offset, *, vertex):
     """Find a planar fallback for a rejected adaptive grab without editing bm."""
     direction = Vector(offset)
+    if not isfinite(direction.length) or direction.length < CONTACT:
+        return Vector()
 
     _, moving, faces = grab_selection(bm, vertex)
     source = tessellate(bm, faces)
@@ -199,7 +202,14 @@ def bounded_free_offset(bm, offset, *, vertex):
     # A panel fold rules out the split before any topology has to be built.
     # Winding, collisions with existing diagonals and short edges still need
     # the same transaction check as confirmation.
-    upper = last_valid(1., unfolded, steps=12)
+    # Bracket at the scale of the feature. A tiny chamfer can fold well
+    # inside one mouse pixel even when the whole object is in view.
+    upper = 1.
+    while not unfolded(upper / 2):
+        upper /= 2
+        if direction.length * upper < CONTACT:
+            return Vector()
+    upper = last_valid(upper, unfolded, start=upper / 2, steps=12)
     if upper and not accepts(upper):
         upper = last_valid(upper, accepts, steps=12)
     return direction * upper

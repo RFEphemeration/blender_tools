@@ -151,7 +151,7 @@ assert abs(cursor_offset(ctx, center, Vector((40, 0)), 'Z').z - .1) < 1e-5
 print("Perspective locks and end-on stability passed")
 # Two disjoint selections land on one continuous row. The middle edge
 # must remain unselected and the active edge must follow the slide.
-from ngon_low_poly.geometry.grab import commit_grab
+from ngon_low_poly.geometry.grab import bounded_free_offset, commit_grab
 grid = bmesh.new()
 rows = [[grid.verts.new((x,y,0)) for x in range(4)] for y in range(3)]
 for a, b in zip(rows, rows[1:]):
@@ -169,4 +169,19 @@ assert grid.select_history.active == grid.edges.get(rows[1][:2])
 validate(grid, {})
 grid.free()
 print("Disjoint slide selection passed")
+# A subpixel bevel should give the same limit regardless of overshoot.
+detail = bmesh.new()
+bmesh.ops.create_cube(detail, size=2)
+bmesh.ops.bevel(detail, geom=list(detail.edges) + list(detail.verts),
+                offset=.0001, segments=1, affect='EDGES')
+index_mesh(detail)
+v = max(detail.verts, key=lambda v: (v.co.z, v.co.x + v.co.y))
+v.select_set(True)
+start = v.co.copy()
+for distance in (.01, .1, 1., 10.):
+    limited = bounded_free_offset(detail, (distance, 0, 0), vertex=True)
+    assert abs(limited.x - .0002) < 1e-6, limited
+    assert v.co == start and v.select
+detail.free()
+print("Subpixel bevel limits passed")
 addon.unregister()
