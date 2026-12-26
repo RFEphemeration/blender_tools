@@ -67,8 +67,6 @@ class RotationDrag(PlaneDrag):
                 self.axis = tuple(float(k == self.axis_name) for k in "XYZ")
                 self.pixels = degrees(self.angle) * 4
                 return True
-        elif self.axis_name != 'D':
-            return PlaneDrag.handle_motion(self, event)
         elif event.type != 'MOUSEMOVE':
             return False
 
@@ -78,6 +76,9 @@ class RotationDrag(PlaneDrag):
         if event.shift:
             self.origin += (1 - gesture.FINE_GAIN) * (mouse - self.tilt_mouse)
         self.tilt_mouse = mouse
+        if self.axis_name != 'D':
+            # Keep the dynamic pointer in sync during precision axis drags.
+            return PlaneDrag.handle_motion(self, event)
         delta = mouse - self.origin
         direction = self.to_local @ delta.to_3d()
         axis = self.tilt_vector().cross(direction)

@@ -147,6 +147,11 @@ for cls in addon.classes:
     assert tool.axis_name == 'Y'
     tool.handle_motion(key)
     assert tool.axis_name == 'D' and abs(tool.angle - atan(112/220)) < 1e-6
+    tool.handle_motion(key)
+    tool.handle_motion(NS(type='MOUSEMOVE', mouse_x=0, mouse_y=230, shift=True))
+    key.mouse_y = 230
+    tool.handle_motion(key)
+    assert tool.axis_name == 'D' and abs(tool.angle - atan(122/220)) < 1e-6
     bm.free()
     print(cls.bl_idname, 'stable tilt passed')
 # Drag a single corner beyond the opposite end of its vertical edge.
