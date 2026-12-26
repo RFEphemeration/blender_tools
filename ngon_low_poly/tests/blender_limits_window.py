@@ -130,6 +130,9 @@ def scenario():
         print(kind, 'zero slide left undo history unchanged', flush=True)
 
     # Snap near an endpoint, release the modifier, then confirm the weld.
+    with override():
+        bpy.ops.ed.undo_push(message="Selected edge")
+    before_weld = state()
     send('MOUSEMOVE')
     yield
     with override():
@@ -156,7 +159,24 @@ def scenario():
     send('LEFT_CTRL', 193, 'RELEASE')
     yield
     assert len(mesh().verts) == 6 and shortest() > .01
-    print('Slide snap release and weld passed', flush=True)
+    after_weld = state()
+    # Compare element identities within one BMesh wrapper, especially
+    # after undo has replaced the underlying edit mesh.
+    current = mesh()
+    selected, = [e for e in current.edges if e.select]
+    assert current.select_history.active == selected
+    with override():
+        bpy.ops.ed.undo()
+    yield
+    assert state() == before_weld
+    with override():
+        bpy.ops.ed.redo()
+    yield
+    assert state() == after_weld
+    current = mesh()
+    selected, = [e for e in current.edges if e.select]
+    assert current.select_history.active == selected
+    print('Slide snap release, weld, undo and redo passed', flush=True)
 
     with override():
         bpy.ops.object.mode_set(mode='OBJECT')
