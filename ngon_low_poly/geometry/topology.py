@@ -132,10 +132,6 @@ def fit_region(faces, target, strict=False):
             v.co = point
 
 
-def merge(bm, first, second, average, strict=False):
-    return merge_faces(bm, bm.faces[first], bm.faces[second], average, strict)
-
-
 def merge_region(bm, indices, active, average, strict=False, *, strategy="fixed"):
     """Dissolve a single disk in one pass, then fit only its surviving rim."""
     faces = [bm.faces[i] for i in indices]

@@ -143,6 +143,7 @@ plane passes through that edge. Larger selections use the mean position
 of the boundary vertices. A single polygon cannot represent holes,
 disconnected regions or a pinched boundary.
 
+Dissolving a shared edge uses the same fit as merging its two faces.
 Merge and dissolve try to preserve all neighboring planes first. If those
 constraints conflict, adjacent triangles can tilt. Enable **Lock Neighbor
 Normals** to cancel instead. Active mode needs an incident active face.

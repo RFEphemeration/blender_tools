@@ -1,20 +1,11 @@
 import bpy
-from .common import ImmediateEdit
+from .common import RegionEdit
 from ..geometry.strategies import merge_selection
 
 
-class FaceMerge(ImmediateEdit, bpy.types.Operator):
+class FaceMerge(RegionEdit, bpy.types.Operator):
     bl_idname = "mesh.ngon_merge"
     bl_label = "Merge Faces Onto Plane"
-
-    mode: bpy.props.EnumProperty(name="Normal", items=[
-        ('ACTIVE', "Active Face", ""), ('AVERAGE', "Average", "")], default='AVERAGE')
-    strict: bpy.props.BoolProperty(name="Lock Neighbor Normals", default=False,
-        description="Keep neighboring planes fixed, including those of triangles and warped faces")
-
-    def execute(self, context):
-        self.adaptive = context.window_manager.ngon_adaptive
-        return ImmediateEdit.execute(self, context)
 
     def apply_edit(self, bm):
         indices = [f.index for f in bm.faces if f.select]

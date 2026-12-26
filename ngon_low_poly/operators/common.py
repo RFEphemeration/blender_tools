@@ -145,6 +145,18 @@ class ImmediateEdit(MeshEdit):
         return self.execute(context)
 
 
+class RegionEdit(ImmediateEdit):
+    """Merge and dissolve share their plane options and topology preference."""
+    mode: bpy.props.EnumProperty(name="Normal", items=[
+        ('ACTIVE', "Active Face", ""), ('AVERAGE', "Average", "")], default='AVERAGE')
+    strict: bpy.props.BoolProperty(name="Lock Neighbor Normals", default=False,
+        description="Keep neighboring planes fixed, including those of triangles and warped faces")
+
+    def execute(self, context):
+        self.adaptive = context.window_manager.ngon_adaptive
+        return ImmediateEdit.execute(self, context)
+
+
 def check_mesh(mesh, bm):
     if mesh.shape_keys:
         raise ValueError("Shape keys are unsupported")

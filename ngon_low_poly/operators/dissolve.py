@@ -2,9 +2,10 @@
 import bpy
 import bmesh
 from mathutils import Vector
-from .common import ImmediateEdit
+from .common import RegionEdit
 from ..geometry.planes import Plane
-from ..geometry.topology import commit, merge, fit_region
+from ..geometry.topology import commit, fit_region
+from ..geometry.strategies import merge_selection
 from ..geometry.constraints import plane
 
 
@@ -31,11 +32,7 @@ def dissolve_vertex(bm, index, active_index=None, strict=False):
     return result
 
 
-class Dissolve(ImmediateEdit):
-    mode: bpy.props.EnumProperty(name="Normal", items=[
-        ('AVERAGE', "Average", ""), ('ACTIVE', "Active Face", "")])
-    strict: bpy.props.BoolProperty(name="Lock Neighbor Normals", default=False)
-
+class Dissolve(RegionEdit):
     def apply_edit(self, bm):
         elements = bm.verts if self.vertex else bm.edges
         selection = [elem for elem in elements if elem.select]
@@ -45,25 +42,24 @@ class Dissolve(ImmediateEdit):
         active = bm.faces.active
         if self.mode == 'ACTIVE' and active not in item.link_faces:
             raise ValueError("Make an incident face active")
-        if self.vertex:
-            index = item.index
-            ref = active.index if self.mode == 'ACTIVE' else None
-            def edit(mesh):
-                return dissolve_vertex(mesh, index, ref, self.strict)
-        else:
+        ref = active.index if self.mode == 'ACTIVE' else None
+        if not self.vertex:
             if not item.is_manifold:
                 raise ValueError("Select an edge between two faces")
             a, b = item.link_faces
-            if b == active:
-                a, b = b, a
-            i, j = a.index, b.index
-            def edit(mesh):
-                return merge(mesh, i, j, self.mode == 'AVERAGE', self.strict)
+            if len(set(a.edges).intersection(b.edges)) != 1:
+                raise ValueError("Faces must share one edge")
+            indices = sorted((a.index, b.index))
+            return merge_selection(bm, indices, ref, self.mode == 'AVERAGE', self.strict,
+                                   self.adaptive)
+
+        index = item.index
 
         def apply(mesh):
-            face = edit(mesh)
+            face = dissolve_vertex(mesh, index, ref, self.strict)
             face.select_set(True)
             mesh.faces.active = face
+
         commit(bm, apply)
 
 
