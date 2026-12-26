@@ -79,11 +79,13 @@ remote = [v.co.copy() for v in bm.verts if v not in face.verts]
 for angle in (.01, .02, .03, .04, .05, .06, -.04):
     target = plane(face).rotated((1,0,0), face.calc_center_median(), angle)
     session.show(session.generate(target))
-    assert bm.faces.active.select
+    assert bm.faces.active.select and bm.select_history.active is None
 session.restore()
+assert bm.select_history.active is None
 assert ops.ngon_rotate_topology(angle=.02, axis=(1,0,0)) == {'FINISHED'}
 index_mesh(bm)
 validate(bm, {})
+assert bm.select_history.active == bm.faces.active and bm.faces.active.select
 assert all(e.is_manifold for e in bm.edges)
 assert all(any((p-v.co).length < 1e-6 for v in bm.verts) for p in remote)
 print("Icosphere high-valence rotation passed")

@@ -80,18 +80,16 @@ class FaceRotateTopology(IslandPreview, FaceRotationDrag, bpy.types.Operator):
         self.bm, self.face = bm, face
         self.capture_geometry()
         self.session = RotationSession(bm, face)
+        self.session.commit(self.exact_rotation)
+
+    def exact_rotation(self):
         self.result = None
-        try:
-            self.resolve_amount()
-            if self.limited:
-                if self.result:
-                    self.session.delete(self.result[0])
-                raise ValueError("Rotation exceeds the available travel")
-            self.session.show(self.result)
-            self.session.finish()
-        except (ValueError, RuntimeError):
-            self.session.restore()
-            raise
+        self.resolve_amount()
+        if self.limited:
+            if self.result:
+                self.session.delete(self.result[0])
+            raise ValueError("Rotation exceeds the available travel")
+        return self.result
 
     def begin_drag(self, context):
         self.session = RotationSession(self.bm, self.face)
@@ -110,12 +108,7 @@ class FaceTranslateTopology(SlideSnap, IslandPreview, TranslationDrag, bpy.types
         face, = selected(bm, 1)
         if self.distance:
             session = RotationSession(bm, face)
-            try:
-                session.show(session.translate(self.distance))
-                session.finish()
-            except Exception:
-                session.restore()
-                raise
+            session.commit(session.translate, self.distance)
 
     def begin_drag(self, context):
         self.session = RotationSession(self.bm, self.face)

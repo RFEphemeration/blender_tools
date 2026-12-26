@@ -90,8 +90,9 @@ class IslandSession:
         self.select_result(faces)
 
     def select_result(self, faces):
-        faces[self.active_index].select_set(True)
-        self.bm.faces.active = faces[self.active_index]
+        active = faces[self.active_index]
+        active.select_set(True)
+        self.bm.faces.active = active
 
     def restore(self):
         self.delete(self.preview)
@@ -105,10 +106,22 @@ class IslandSession:
         for elem in self.history:
             self.bm.select_history.add(elem)
 
+    def commit(self, generate, *args):
+        """Run numeric execution and redo through the preview transaction."""
+        try:
+            self.show(generate(*args))
+            self.finish()
+        except Exception:
+            self.restore()
+            raise
+
     def finish(self):
         if self.preview:
             self.delete(self.verts)
             self.preview = []
+            active = self.bm.faces.active
+            if active is not None and active.select and self.bm.select_history.active is None:
+                self.bm.select_history.add(active)
 
 
 class TransformSession(IslandSession):

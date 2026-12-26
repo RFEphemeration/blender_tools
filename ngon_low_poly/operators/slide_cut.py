@@ -165,9 +165,4 @@ class SlideCut(SlideSnap, IslandPreview, PlaneDrag, bpy.types.Operator):
     def apply_edit(self, bm):
         session = CutSession(bm)
         if self.depth:
-            try:
-                session.show(session.generate(self.depth))
-                session.finish()
-            except Exception:
-                session.restore()
-                raise
+            session.commit(session.generate, self.depth)

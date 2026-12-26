@@ -2,7 +2,7 @@
 from math import radians
 import bmesh
 from . import gesture
-from .common import MeshEdit, selected, check_mesh, change_plane
+from .common import MeshEdit, selected, check_mesh
 from ..geometry.constraints import affected_vertices, fit, warped, local_face_moves
 from ..geometry.limits import last_valid
 from ..geometry.topology import index_mesh, validate_patch
@@ -53,10 +53,6 @@ class PlaneDrag(MeshEdit):
 
     def fit_preview(self):
         fit({self.face: self.target(self.face)}, max_travel=self.travel_limit(self.face))
-
-    def apply_edit(self, bm):
-        face, = selected(bm, 1)
-        change_plane(bm, face, self.target(face), self.travel_limit(face))
 
     def invoke(self, context, event):
         if context.area.type != 'VIEW_3D' or (event.ctrl and not self.planar_shortcut):

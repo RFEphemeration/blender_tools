@@ -2,7 +2,7 @@ import bmesh
 import bpy
 from . import gesture
 from ..geometry.limits import last_valid
-from ..geometry.topology import commit, index_mesh
+from ..geometry.topology import index_mesh
 from ..geometry.transfer import replace_mesh
 
 
@@ -224,9 +224,3 @@ def corner(bm):
     if len(verts) != 1 or face is None or face not in verts[0].link_faces:
         raise ValueError("Make a face active, then select only one of its vertices")
     return face.index, verts[0].index
-
-
-def change_plane(bm, face, target, max_travel=None):
-    from ..geometry.constraints import fit
-    index = face.index
-    commit(bm, lambda mesh: fit({mesh.faces[index]: target}, max_travel=max_travel))

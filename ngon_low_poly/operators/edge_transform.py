@@ -148,12 +148,7 @@ class EdgeEdit:
         if not getattr(self, self.amount_property):
             return
         if self.adaptive:
-            try:
-                self.session.show(self.generate_preview())
-                self.session.finish()
-            except Exception:
-                self.session.restore()
-                raise
+            self.session.commit(self.generate_preview)
         elif moves := self.direct_moves():
             positions = {v.index: co for v, co in moves.items()}
             def apply_positions(mesh):
