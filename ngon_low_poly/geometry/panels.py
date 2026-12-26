@@ -14,6 +14,14 @@ def tessellate(bm, faces):
     return triangles
 
 
+def check_triangle(triangle, original, co):
+    """Compare a source triangle with the same three corners after the edit."""
+    a, b, c = (co[v] for v in triangle)
+    x, y, z = (original[v] if original is not None else v.co for v in triangle)
+    if (b-a).cross(c-a).dot((y-x).cross(z-x)) <= 0:
+        raise ValueError("Triangle flipped")
+
+
 def flat(ring, co):
     if len(ring) == 3:
         return True
@@ -97,13 +105,14 @@ def split_panel(bm, face, parts):
     return panels
 
 
-def split_bent_panels(bm, triangles, moving, original):
+def split_bent_panels(bm, triangles, moving, original, *, keep_warped=()):
     """Apply a local partition, keeping the active face on the moved corner."""
     co = {v: v.co for v in original}
     for face, tris in triangles.items():
         if moving.isdisjoint(face.verts):
             continue
-        parts = partition(list(face.verts), tris, co, moving, original=original)
+        parts = partition(list(face.verts), tris, co, moving, original=original,
+                          keep_stationary=face in keep_warped)
         if len(parts) <= 1:
             continue
         active = face == bm.faces.active

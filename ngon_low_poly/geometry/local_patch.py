@@ -1,6 +1,6 @@
 """Local endpoint edits that preserve unrelated panels."""
 from mathutils.geometry import normal
-from .panels import partition, flat, tessellate
+from .panels import check_triangle, partition, flat, tessellate
 from .planes import Plane
 from .replacement import Replacement
 
@@ -43,10 +43,7 @@ class LocalPatch:
             for tri in triangles:
                 if len({ids[v] for v in tri}) < 3:
                     continue
-                a, b, c = (co[v] for v in tri)
-                x, y, z = (v.co for v in tri)
-                if (b-a).cross(c-a).dot((y-x).cross(z-x)) <= 0:
-                    raise ValueError("Triangle flipped")
+                check_triangle(tri, None, co)
             if any(v in collapse and collapse[v] in ring for v in ring):
                 parts = [tri for tri in triangles if len({ids[v] for v in tri}) == 3]
                 del loops[i]

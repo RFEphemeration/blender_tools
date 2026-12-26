@@ -54,8 +54,10 @@ Release Ctrl before confirming to return to the unsnapped position.
 
 Confirm with Enter or left click. Esc restores the original mesh. After
 a slide or free move the tool holds the moved vertices fixed and tries to flatten
-every face touching them, including faces sharing only one corner. If
-the fit fails, a valid move is kept with a warning. Flipped faces
+every face touching them, including faces sharing only one corner. With
+topology changes enabled, the tool can split bent panels if that fit fails.
+Unmoved portions of previously warped faces can retain their original warp.
+If repair fails, a valid move is kept with a warning. Flipped faces
 and collapsed edges still block confirmation.
 
 Expand **Blender Tools** at the bottom for Blender's native **Make Faces

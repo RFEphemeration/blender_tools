@@ -10,6 +10,7 @@ import bmesh
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ngon_low_poly as addon
 from ngon_low_poly.geometry.topology import index_mesh
+from ngon_low_poly.geometry.constraints import warped
 
 addon.register()
 source = bmesh.from_edit_mesh(bpy.context.edit_object.data)
@@ -49,7 +50,11 @@ def check(slide, pixels):
         assert tool.modal(ctx, event('LEFTMOUSE', pixels)) == {'FINISHED'}
         assert sorted(tuple(v.co) for v in bm.verts if v.select) == preview
         assert all(e.is_manifold for e in bm.edges)
-        if not slide:
+        if slide:
+            assert all(not warped(f) for v in bm.verts if v.select for f in v.link_faces)
+            budget = 6 if Path(bpy.data.filepath).stem == "complex_edge" else 8
+            assert len(bm.faces) <= len(source.faces) + budget
+        else:
             # The old fallback exposed 12 diagonals on this 25-face mesh.
             assert len(bm.faces) <= 33
         print('GG' if slide else 'G', pixels, 'left click passed')

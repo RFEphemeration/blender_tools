@@ -4,10 +4,8 @@ import bmesh
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 from .common import check_mesh
-from .planarize import relax_planes
-from ..geometry.constraints import warped
-from ..geometry.panels import split_bent_panels, tessellate
-from ..geometry.topology import commit, index_mesh
+from ..geometry.grab import commit_grab, rails
+from ..geometry.topology import index_mesh
 
 
 def cursor_offset(context, center, delta, lock=None):
@@ -33,104 +31,6 @@ def cursor_offset(context, center, delta, lock=None):
     clip.y += delta.y * clip.w / size.y
     point = matrix.inverted_safe() @ clip
     return point.xyz / point.w - center if abs(point.w) > 1e-8 else Vector()
-
-
-def rails(edges, positive):
-    # Orient each chain so the same side of consecutive edges is used.
-    result = {}
-    pending = set(edges)
-    while pending:
-        seed = min(pending, key=lambda e: e.index)
-        stack = [(seed, *seed.verts)]
-        while stack:
-            edge, a, b = stack.pop()
-            if edge not in pending:
-                continue
-            pending.remove(edge)
-            for v, other in ((a, b), (b, a)):
-                adjacent = [e for e in v.link_edges if e in edges and e != edge]
-                if len(adjacent) > 1:
-                    raise ValueError("Slide needs a non-branching edge chain")
-                for e in adjacent:
-                    w = e.other_vert(v)
-                    stack.append((e, w, v) if v == a else (e, v, w))
-            loop = next((l for l in edge.link_loops if (l.vert == a) == positive), None)
-            if loop:
-                for v, w in ((loop.vert, loop.link_loop_prev.vert),
-                             (loop.link_loop_next.vert, loop.link_loop_next.link_loop_next.vert)):
-                    if not w.select:
-                        if v in result and result[v] != w:
-                            raise ValueError("No shared slide rail at this corner")
-                        result[v] = w
-    if len(result) != len({v for e in edges for v in e.verts}):
-        raise ValueError("No slide rail on this side")
-    return result
-
-
-def patch_move(bm, mode, offset, amount, adaptive, flatten=True, vertex=False, weld=False):
-    edges = {e for e in bm.edges if e.select}
-    verts = {v for v in bm.verts if v.select} if vertex else {v for e in edges for v in e.verts}
-    if not verts:
-        raise ValueError("Select a vertex or edge to move")
-    if vertex and len(verts) != 1:
-        raise ValueError("Select one vertex")
-    faces = {f for v in verts for f in v.link_faces}
-    if mode == 'PUSH' and adaptive:
-        original = {v: v.co.copy() for f in faces for v in f.verts}
-    if mode == 'SLIDE' and vertex:
-        v, = verts
-        if not v.link_edges:
-            raise ValueError("Select a connected vertex")
-        w = max((e.other_vert(v) for e in v.link_edges),
-                key=lambda w: (w.co-v.co).normalized().dot(Vector(offset)))
-        destinations = {v: w}
-    elif mode == 'SLIDE':
-        destinations = rails(edges, amount >= 0)
-    elif mode == 'FREE' or Vector(offset).length_squared > 0:
-        for v in verts:
-            v.co += Vector(offset)
-        if mode == 'PUSH' and vertex and adaptive and weld:
-            v, = verts
-            dest = next((e.other_vert(v) for e in v.link_edges if e.calc_length() < 1e-6), None)
-            if dest is not None:
-                bmesh.ops.weld_verts(bm, targetmap={v: dest})
-                dest.select_set(True)
-                bm.select_history.clear()
-                bm.select_history.add(dest)
-                verts = {dest}
-                faces = set(dest.link_faces)
-                original = {w: w.co.copy() for f in faces for w in f.verts}
-    else:
-        for v in verts:
-            v.co += v.normal * amount
-    if mode == 'SLIDE':
-        if abs(amount) >= 1:
-            if not adaptive:
-                raise ValueError("Enable topology changes to weld at a slide endpoint")
-            verts = set(destinations.values())
-            bmesh.ops.weld_verts(bm, targetmap=destinations)
-            bm.select_history.clear()
-            for dest in verts:
-                dest.select_set(True)
-            if vertex:
-                bm.select_history.add(dest)
-            else:
-                for e in bm.edges:
-                    if all(v in verts for v in e.verts):
-                        e.select_set(True)
-            faces = {f for v in verts for f in v.link_faces}
-            index_mesh(bm)
-        else:
-            for v, w in destinations.items():
-                v.co = v.co.lerp(w.co, abs(amount))
-    bm.normal_update()
-    if not flatten:
-        return
-    bent = [f for f in faces if warped(f)]
-    if bent and mode == 'PUSH' and adaptive:
-        split_bent_panels(bm, tessellate(bm, bent), verts, original)
-    elif bent:
-        relax_planes(bm, [f.index for f in faces], True, pinned=verts)
 
 
 class EdgeGrab:
@@ -274,16 +174,8 @@ class EdgeGrab:
             if len(edges) == 1 and edges[0].is_manifold:
                 return super().apply_edit(bm)
         amount = self.factor if mode == 'SLIDE' else self.distance
-        try:
-            commit(bm, lambda m: patch_move(m, mode, self.offset, amount, self.adaptive,
-                                           vertex=self.vertex, weld=getattr(self,'weld',False)))
-        except ValueError:
-            if mode not in {'FREE', 'SLIDE'} or (mode == 'SLIDE' and abs(amount) == 1):
-                raise
-            # Preserve the user's placement if a constrained fit fails.
-            # Still reject flipped faces, collapsed edges and invalid fans.
-            commit(bm, lambda m: patch_move(m, mode, self.offset, amount, self.adaptive,
-                                           flatten=False, vertex=self.vertex), planar_indices=set())
+        if not commit_grab(bm, mode, self.offset, amount, self.adaptive,
+                           vertex=self.vertex, weld=getattr(self, 'weld', False)):
             label = "Slide" if mode == 'SLIDE' else "Free move"
             self.report({'WARNING'}, label + " kept. Some connected faces could not be flattened")
 

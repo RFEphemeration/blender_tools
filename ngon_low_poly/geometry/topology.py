@@ -88,8 +88,13 @@ def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=Fals
     if any(not v.is_manifold for v in affected):
         raise ValueError("Invalid vertex fan after edit")
     if allow_existing_warp:
+        # A partition may keep a stationary sub-polygon of an already
+        # warped panel. New points and moved fragments must still be flat.
+        stationary = [set(boundaries[f]) for f in twisted if f in faces]
         planar_indices = {f.index for f in faces
-                          if f not in twisted or tuple(f.verts) != boundaries[f]}
+                          if not (f in twisted and tuple(f.verts) == boundaries[f])
+                          and (not changed.isdisjoint(f.verts)
+                               or not any(ring.issuperset(f.verts) for ring in stationary))}
         # face_split reuses one source face. Its average normal is not
         # the original normal of that fragment. The merge fit verifies
         # orientation against each original triangle before splitting.
