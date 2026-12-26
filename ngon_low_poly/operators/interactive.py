@@ -85,6 +85,7 @@ class PlaneDrag(MeshEdit):
             self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
         self.set_amount(0.0)
+        self.mouse_amount = 0.0
         self.status(context)
         return {'RUNNING_MODAL'}
 
@@ -177,6 +178,8 @@ class PlaneDrag(MeshEdit):
         if not self.number_text:
             if not self.handle_motion(event):
                 return False
+            # Keep the request before snapping or clamping for Backspace.
+            self.mouse_amount = getattr(self, self.amount_property)
             self.preview(context)
             return True
 
@@ -197,8 +200,6 @@ class PlaneDrag(MeshEdit):
             return {'CANCELLED'}
         text = gesture.edit_number(self.number_text, event)
         if text is not None:
-            if not self.number_text:
-                self.mouse_amount = getattr(self, self.amount_property)
             self.number_text = text
             if text:
                 self.preview_number(context)

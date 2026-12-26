@@ -59,6 +59,10 @@ assert cap.is_valid and bm.faces.active == cap
 send('MOUSEMOVE', 600)
 assert tool.limited and 0 < tool.distance <= tool.outward
 boundary = tool.distance
+send('ZERO', 600)
+assert not tool.limited
+send('BACK_SPACE', 600)
+assert tool.limited and tool.showing_limit and tool.distance == boundary
 cap = bm.faces.active
 for x in (650, 850, 720):
     send('MOUSEMOVE', x)
