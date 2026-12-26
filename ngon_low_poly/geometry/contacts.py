@@ -1,4 +1,5 @@
 """Local edge contacts shared by plane edits and endpoint fits."""
+from .limits import CONTACT, SHORT_EDGE, contact_radius
 from mathutils import Vector
 from .intersections import closest_intersection
 
@@ -11,13 +12,13 @@ def resolve_rim(faces, planes, target, groups, points, loops):
     for loop in active.loops:
         edge = loop.edge
         a, b = loop.vert, loop.link_loop_next.vert
-        if (not edge.is_manifold or edge.calc_length() > 1e-5 or
+        if (not edge.is_manifold or edge.calc_length() > SHORT_EDGE or
                 any(v in used or len(v.link_faces) != 3 or len(groups[v]) != 1
                     for v in (a, b))):
             continue
         i, j = next(iter(groups[a])), next(iter(groups[b]))
         delta = Vector(points[j])-Vector(points[i])
-        if delta.length <= 1e-6:
+        if delta.length <= CONTACT:
             collapsed[j] = i
             used.update((a, b))
             continue
@@ -67,7 +68,7 @@ def short_neighbors(active, moves, limit):
         for edge in v.link_edges:
             other = edge.other_vert(v)
             if (other not in moves and edge.is_manifold
-                    and edge.calc_length() < max(4e-6, limit*1e-6)):
+                    and edge.calc_length() < contact_radius(limit)):
                 if other in result and result[other] != v:
                     raise ValueError("Ambiguous corner collapse")
                 result[other] = v

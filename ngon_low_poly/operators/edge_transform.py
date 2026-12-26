@@ -7,6 +7,7 @@ from .face_translate import TranslationDrag
 from .island_preview import IslandPreview, TransformSession
 from .edge_grab import EdgeGrab, cursor_offset
 from ..geometry.constraints import fit, plane, rotation_limit
+from ..geometry.limits import CONTACT
 from ..geometry.planes import Plane, dot
 from ..geometry.slide import clip_slide
 from ..geometry.patch import rebuild
@@ -46,7 +47,7 @@ class EdgeSession(TransformSession):
         first = self.faces[0]
         for f, target in targets.items():
             gaps = [dot(target.normal, v.co) - target.offset for v in f.verts]
-            if min(gaps) < -1e-6 or max(gaps) <= 1e-6:
+            if min(gaps) < -CONTACT or max(gaps) <= CONTACT:
                 raise ValueError("Not an inward sweep")
         points, loops = clip_slide(self.faces, first.verts, targets[first], 0)
         # The second cut must see intersections created by the first.
@@ -120,7 +121,7 @@ class EdgeEdit:
 
     def setup_edge(self, bm):
         self.edge = selected_edge(bm, self.amount_property == 'distance')
-        self.limit = (max(rotation_limit(f) for f in self.edge.link_faces)
+        self.limit = (rotation_limit(*self.edge.link_faces)
                       if self.amount_property == 'angle' else None)
         if self.adaptive:
             self.session = EdgeSession(bm, self.edge)

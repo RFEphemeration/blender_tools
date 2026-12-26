@@ -1,3 +1,4 @@
+from .limits import PLANAR, rotation_limit
 from math import dist
 from .planes import Plane
 from .intersections import closest_intersection
@@ -5,10 +6,6 @@ from .intersections import closest_intersection
 
 def plane(face):
     return Plane.through(face.normal, face.calc_center_median())
-
-
-def rotation_limit(face):
-    return 10 * max(e.calc_length() for e in face.edges)
 
 
 def local_face_moves(face, target, twisted, limit=None):
@@ -32,7 +29,7 @@ def warped(face):
     if len(face.verts) <= 3:
         return False
     origin = face.verts[0].co
-    return any(abs(face.normal.dot(v.co - origin)) > 1e-5 for v in face.verts)
+    return any(abs(face.normal.dot(v.co - origin)) > PLANAR for v in face.verts)
 
 
 def affected_vertices(vertices):

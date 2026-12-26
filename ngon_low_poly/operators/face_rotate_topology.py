@@ -11,6 +11,7 @@ from .common import selected
 from .island_preview import TransformSession, IslandPreview
 from ..geometry.constraints import rotation_limit, local_face_moves
 from ..geometry.patch import CornerFanError, rebuild
+from ..geometry.limits import CONTACT
 from ..geometry.planes import dot
 from ..geometry.solid import ConvexSolid
 
@@ -38,7 +39,7 @@ class RotationSession(TransformSession):
     def rebuild_translation(self, target, distance):
         active = self.faces[0]
         if self.closed and distance < 0 and all(
-            dot(target.normal, e.other_vert(v).co) < self.planes[active].offset - 1e-6
+            dot(target.normal, e.other_vert(v).co) < self.planes[active].offset - CONTACT
             for v in active.verts for e in v.link_edges if e not in active.edges
         ):
             points, faces = clip_slide(self.faces, active.verts, target, 0)

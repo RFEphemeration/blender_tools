@@ -1,6 +1,7 @@
 """Intersect a rotating half-space with a fixed convex solid."""
 from itertools import combinations
 from math import atan2, inf, isfinite
+from .limits import CONTACT
 from .planes import add, cross, dot, scale, unit
 
 
@@ -51,7 +52,7 @@ def polygon(points, ids, normal):
 
 
 class ConvexSolid:
-    def __init__(self, fixed, tolerance=1e-6, pairs=None):
+    def __init__(self, fixed, tolerance=CONTACT, pairs=None):
         self.fixed = fixed
         self.eps = tolerance
         self.lines = list(boundary_lines(fixed, tolerance, pairs))

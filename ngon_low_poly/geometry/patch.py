@@ -1,6 +1,7 @@
 """Rebuild a face's corner fans without imposing global convexity."""
 from functools import lru_cache
 from math import dist
+from .limits import CONTACT, PLANAR
 from .contacts import resolve_rim, alternate_split
 from .intersections import closest_intersection
 from .planes import dot, add, scale, cross
@@ -52,7 +53,7 @@ def split_fan(vertex, active, target, planes):
     result = []
     for co, incident in corners:
         for q, group in result:
-            if dist(co, q) < 1e-6 and len(incident & group) >= 2:
+            if dist(co, q) < CONTACT and len(incident & group) >= 2:
                 group.update(incident)
                 break
         else:
@@ -63,7 +64,7 @@ def split_fan(vertex, active, target, planes):
 def corner_points(vertex, active, target, planes):
     fixed = {f: planes[f] for f in vertex.link_faces if f != active}
     try:
-        q = closest_intersection(vertex.co, [target, *fixed.values()], 1e-6)
+        q = closest_intersection(vertex.co, [target, *fixed.values()], CONTACT)
         return [(q, set(vertex.link_faces))]
     except ValueError:
         if not all(e.is_manifold for e in vertex.link_edges):
@@ -74,19 +75,19 @@ def corner_points(vertex, active, target, planes):
     # either cuts across the rays or exposes the apex as a stationary point.
     for edge in vertex.link_edges:
         pt = edge.other_vert(vertex).co
-        if any(dot(n, pt) > d + 1e-5 for n, d in fixed.values()):
+        if any(dot(n, pt) > d + PLANAR for n, d in fixed.values()):
             return split_fan(vertex, active, target, planes)
     result = []
-    if dot(target.normal, vertex.co) < target.offset - 1e-6:
+    if dot(target.normal, vertex.co) < target.offset - CONTACT:
         result.append((tuple(vertex.co), set(fixed)))
-    for p, axis, (lo, hi) in boundary_lines(list(fixed.values()), 1e-6):
+    for p, axis, (lo, hi) in boundary_lines(list(fixed.values()), CONTACT):
         slope = dot(target.normal, axis)
         if abs(slope) < 1e-9:
             continue
         t = (target.offset - dot(target.normal, p)) / slope
-        if lo - 1e-6 <= t <= hi + 1e-6:
+        if lo - CONTACT <= t <= hi + CONTACT:
             q = add(p, scale(axis, t))
-            incident = {f for f, (n, d) in fixed.items() if abs(dot(q, n)-d) < 1e-6}
+            incident = {f for f, (n, d) in fixed.items() if abs(dot(q, n)-d) < CONTACT}
             if len(incident) >= 2 and not any(incident | {active} == s for _, s in result):
                 result.append((q, incident | {active}))
     if not result:

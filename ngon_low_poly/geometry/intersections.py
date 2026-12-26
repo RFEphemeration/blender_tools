@@ -1,7 +1,8 @@
+from .limits import PLANAR
 from .planes import add, dot, scale
 
 
-def closest_intersection(point, planes, tolerance=1e-5):
+def closest_intersection(point, planes, tolerance=PLANAR):
     """Project onto successive constraints in the remaining free subspace."""
     basis = []
     result = tuple(point)

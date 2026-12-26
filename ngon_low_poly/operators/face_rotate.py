@@ -5,6 +5,7 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 from .interactive import PlaneDrag
 from .common import selected
+from ..geometry.limits import contact_radius, PLANAR
 from ..geometry.planes import Plane
 from ..geometry.constraints import plane, rotation_limit
 from .interactive import FaceLocalFit
@@ -113,7 +114,7 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
     def contact(self):
         # A topology preview contains a separate, newly built active face.
         face = self.result[1][0] if self.adaptive and self.result else self.face
-        tolerance = max(4e-6, self.travel * 1e-6)
+        tolerance = contact_radius(self.travel)
         contacts = []
         for v in face.verts:
             travel = (min((v.co-p).length for p in self.initial_corners)
@@ -161,7 +162,7 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
             if not self.try_amount(angle):
                 return False
             face = self.result[1][0] if self.adaptive else self.face
-            return any((v.co-anchor).length < max(1e-5, self.travel*1e-6)
+            return any((v.co-anchor).length < max(PLANAR, contact_radius(self.travel))
                        for v in face.verts)
 
         if pinned(requested):

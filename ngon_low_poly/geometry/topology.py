@@ -1,4 +1,5 @@
 """BMesh edit transactions. Trial copies keep failed edits out of Edit Mode."""
+from .limits import CONTACT, MIN_AREA, PLANAR
 from math import isfinite
 import bmesh
 from mathutils import Vector
@@ -26,18 +27,18 @@ def validate(bm, previous):
 
 def validate_patch(edges, faces, previous, planar_indices=None):
     for e in edges:
-        if e.calc_length() < 1e-6 or (e.is_manifold and not e.is_contiguous):
+        if e.calc_length() < CONTACT or (e.is_manifold and not e.is_contiguous):
             raise ValueError("Collapsed edge or inconsistent winding")
     for f in faces:
         n = f.normal
-        if not isfinite(f.calc_area()) or f.calc_area() < 1e-10:
+        if not isfinite(f.calc_area()) or f.calc_area() < MIN_AREA:
             raise ValueError("Degenerate face")
         if f in previous and n.dot(previous[f]) <= 0:
             raise ValueError("Face flipped or rotated too far")
         if len(f.verts) <= 3:
             continue
         origin = f.verts[0].co
-        bent = any(abs((v.co-origin).dot(n)) > 1e-5 for v in f.verts)
+        bent = any(abs((v.co-origin).dot(n)) > PLANAR for v in f.verts)
         if (planar_indices is None or f.index in planar_indices) and bent:
             raise ValueError("Non-planar polygon")
         axis = max(range(3), key=lambda i: abs(n[i]))
@@ -56,7 +57,7 @@ def validate_patch(edges, faces, previous, planar_indices=None):
                             dx, dy = points[k][0]-x, points[k][1]-y
                             t = ((hit.x-x)*dx + (hit.y-y)*dy) / max(dx*dx + dy*dy, 1e-20)
                             return f.verts[k-1].co.lerp(f.verts[k].co, t)[axis]
-                        if abs(depth(i)-depth(j)) > 1e-5:
+                        if abs(depth(i)-depth(j)) > PLANAR:
                             continue
                     raise ValueError("Self-crossing polygon")
 

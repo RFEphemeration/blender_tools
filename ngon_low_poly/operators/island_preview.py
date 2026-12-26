@@ -2,6 +2,7 @@
 import bmesh
 from mathutils.kdtree import KDTree
 from ..geometry.local_patch import LocalPatch
+from ..geometry.limits import PLANAR
 from ..geometry.planes import dot
 from ..geometry.replacement import discard, source_index, supported_replacement
 from ..geometry.constraints import plane, warped
@@ -121,7 +122,7 @@ class TransformSession(IslandSession):
         # entire island and each facet has a single source polygon.
         self.convex = (
             self.closed and all(e.calc_face_angle() > 1e-5 for e in self.edges)
-            and all(dot(n, v.co) <= d + 1e-5 for n, d in self.planes.values() for v in self.verts)
+            and all(dot(n, v.co) <= d + PLANAR for n, d in self.planes.values() for v in self.verts)
         )
         self.patch = LocalPatch(bm, self.faces, self.verts, self.planes, self.warped)
 

@@ -1,5 +1,6 @@
 """Partition a bent polygon without exposing every tessellation edge."""
 import bmesh
+from .limits import PLANAR
 from mathutils.geometry import normal
 
 
@@ -17,7 +18,7 @@ def flat(ring, co):
     if len(ring) == 3:
         return True
     n = normal([co[v] for v in ring])
-    return n.length_squared > 0 and all(abs(n.dot(co[v]-co[ring[0]])) <= 1e-5 for v in ring)
+    return n.length_squared > 0 and all(abs(n.dot(co[v]-co[ring[0]])) <= PLANAR for v in ring)
 
 
 def join(a, b):

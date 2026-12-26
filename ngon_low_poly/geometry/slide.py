@@ -1,4 +1,5 @@
 """Clip the connected part swept by a sliding plane, keeping remote geometry."""
+from .limits import CONTACT
 from .planes import dot, cross
 
 
@@ -35,7 +36,7 @@ def clip_slide(faces, seeds, target, cap, sign=-1, coords=None):
         v = stack.pop()
         for edge in v.link_edges:
             other = edge.other_vert(v)
-            if other not in removed and gap(other) <= 1e-6:
+            if other not in removed and gap(other) <= CONTACT:
                 removed.add(other)
                 stack.append(other)
         # In a concave n-gon two separated runs of boundary vertices
@@ -47,7 +48,7 @@ def clip_slide(faces, seeds, target, cap, sign=-1, coords=None):
             hits = []
             for edge in face.edges:
                 a, b = sorted(edge.verts, key=gap)
-                if gap(a) <= 1e-6 < gap(b):
+                if gap(a) <= CONTACT < gap(b):
                     point = co(a).lerp(co(b), gap(a)/(gap(a)-gap(b)))
                     hits.append((dot(point, direction), a))
             hits.sort(key=lambda hit: hit[0])
@@ -77,7 +78,7 @@ def clip_slide(faces, seeds, target, cap, sign=-1, coords=None):
                 polygon.append(index(a, co(a)))
             if (a in removed) != (b in removed):
                 inside = a if a in removed else b
-                if abs(gap(inside)) <= 1e-6:
+                if abs(gap(inside)) <= CONTACT:
                     # Coalesce all crossings at an exact vertex event.
                     p = index(inside, co(inside))
                 else:
