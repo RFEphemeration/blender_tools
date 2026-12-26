@@ -8,7 +8,7 @@ from .interactive import FaceLocalFit, PlaneDrag
 from .common import selected
 from ..geometry.limits import contact_radius, last_valid, PLANAR
 from ..geometry.planes import Plane
-from ..geometry.constraints import plane, rotation_limit
+from ..geometry.constraints import affected_vertices, fit, plane, rotation_limit
 
 
 class RotationDrag(PlaneDrag):
@@ -126,11 +126,22 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
     def readout(self):
         return RotationDrag.readout(self) + ("  (corner locked)" if self.anchor is not None else "")
 
+    def fit_preview(self):
+        if self.anchor is None or not self.locked:
+            return super().fit_preview()
+        # A locked corner already satisfies the supports. Solving it again
+        # becomes ill-conditioned as the tilted plane approaches its rail.
+        moving = affected_vertices(self.face.verts).difference(self.locked)
+        fit({self.face: self.target(self.face)}, moving, max_travel=self.travel)
+        for v, point in self.locked.items():
+            v.co = point
+
     def contact(self):
         # A topology preview contains a separate, newly built active face.
         face = self.result[1][0] if self.adaptive and self.result else self.face
         tolerance = contact_radius(self.travel)
         contacts = []
+        self.locked = {}
         for v in face.verts:
             travel = (min((v.co-p).length for p in self.initial_corners)
                       if self.adaptive else (v.co-self.original[v]).length)
@@ -139,6 +150,8 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
             # several times farther than the edge contact tolerance.
             if touching or travel >= self.travel - 4 * tolerance:
                 contacts.append(v.co.copy())
+                if not self.adaptive:
+                    self.locked[v] = v.co.copy()
         # Three independent stationary planes already fix the corner.
         if not contacts and abs(self.angle) < 1e-3:
             for v in self.face.verts:
@@ -171,6 +184,8 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
             if self.try_amount(first * .999995):
                 face = self.result[1][0] if self.adaptive else self.face
                 anchor = min(face.verts, key=lambda v: (v.co-anchor).length).co.copy()
+                for v in self.locked:
+                    self.locked[v] = v.co.copy()
         self.anchor = anchor
 
         def pinned(angle):

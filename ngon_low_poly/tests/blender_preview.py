@@ -198,4 +198,32 @@ session = RotationSession(bm, active)
 assert not list(rim_contacts(active, session.planes))
 assert session.translate(.1)
 bm.free()
+# Sweep a raised inset through a single-corner and a two-corner lock.
+from ngon_low_poly.operators.face_rotate import FaceRotationDrag
+bm = bmesh.new()
+bmesh.ops.create_cube(bm, size=2)
+bmesh.ops.bevel(bm, geom=list(bm.edges) + list(bm.verts), offset=.15,
+                segments=1, affect='EDGES')
+bm.normal_update()
+top = max(bm.faces, key=lambda f: f.normal.z)
+bmesh.ops.inset_individual(bm, faces=[top], thickness=.18, depth=.07)
+index_mesh(bm)
+drag = FaceRotationDrag()
+drag.bm, drag.face, drag.use_center = bm, top, True
+drag.capture_geometry()
+for axis in [(1, 0, 0), (1, .01, 0), (1, .3, 0)]:
+    drag.axis = axis
+    samples = {}
+    for px in [*range(85, 131), *range(130, 84, -1)]:
+        drag.angle = atan(px / 220)
+        drag.resolve_amount()
+        if px in samples:
+            assert abs(samples[px] - drag.angle) < 1e-5
+        elif px > 85:
+            assert -1e-5 < drag.angle - samples[px - 1] < .005, (axis, px)
+        samples[px] = drag.angle
+    assert samples[130] > .41
+    drag.restore()
+bm.free()
+print("Raised inset pivot sweeps passed")
 addon.unregister()
