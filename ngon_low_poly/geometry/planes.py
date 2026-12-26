@@ -1,18 +1,19 @@
-"""Object-space plane operations on ordinary sequences."""
+"""Object-space plane operations on three-component sequences."""
 from math import sqrt, sin, cos
 from typing import NamedTuple
 
 
 def dot(a, b):
-    return sum(x*y for x, y in zip(a, b))
+    # Keep Python's compensated float sum, without a generator per corner.
+    return sum((a[0]*b[0], a[1]*b[1], a[2]*b[2]))
 
 
 def add(a, b):
-    return tuple(x+y for x, y in zip(a, b))
+    return a[0]+b[0], a[1]+b[1], a[2]+b[2]
 
 
 def scale(a, s):
-    return tuple(x*s for x in a)
+    return a[0]*s, a[1]*s, a[2]*s
 
 
 def cross(a, b):
