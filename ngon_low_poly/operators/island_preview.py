@@ -139,7 +139,10 @@ class SlideSnap:
         if event.type in gesture.CONTROLS:
             self.set_amount(self.pixels)
         elif not super().handle_motion(event):
-            return False
+            if (event.type != 'MOUSEMOVE' or
+                    gesture.snap_held(event) == getattr(self, 'snap_requested', False)):
+                return False
+            self.set_amount(self.pixels)
         self.snap_requested = gesture.snap_held(event)
         return True
 

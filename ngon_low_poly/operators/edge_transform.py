@@ -184,6 +184,9 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
         self.midpoint = sum((v.co for v in self.edge.verts), Vector()) / 2
         self.units_per_pixel = self.edge.calc_length() / 200
 
+    def pointer_sets_direction(self):
+        return self.direction == 'VIEW'
+
     def handle_motion(self, event):
         if event.type == 'P' and gesture.pressed(event):
             self.parallel = not self.parallel

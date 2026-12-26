@@ -176,6 +176,27 @@ class PlaneDrag(MeshEdit):
             return
         self.status(context)
 
+    def pointer_sets_direction(self):
+        return False
+
+    def preview_motion(self, context, event):
+        if not self.number_text:
+            if not self.handle_motion(event):
+                return False
+            self.preview(context)
+            return True
+
+        # Keep the underlying mouse drag current for Backspace. A typed
+        # amount on a fixed axis needs no geometry work as the cursor moves.
+        accepted = getattr(self, self.amount_property)
+        setattr(self, self.amount_property, self.mouse_amount)
+        changed = self.handle_motion(event)
+        self.mouse_amount = getattr(self, self.amount_property)
+        setattr(self, self.amount_property, accepted)
+        if changed and (event.type != 'MOUSEMOVE' or self.pointer_sets_direction()):
+            self.preview_number(context)
+        return changed
+
     def modal(self, context, event):
         if event.type in gesture.CANCEL:
             self.cancel(context)
@@ -193,12 +214,8 @@ class PlaneDrag(MeshEdit):
                 self.preview(context)
         elif self.number_text and event.type in gesture.CONTROLS:
             return {'RUNNING_MODAL'}
-        elif self.handle_motion(event):
-            if self.number_text:
-                self.mouse_amount = getattr(self, self.amount_property)
-                self.preview_number(context)
-            else:
-                self.preview(context)
+        elif self.preview_motion(context, event):
+            return {'RUNNING_MODAL'}
         elif (event.type in gesture.CONFIRM and gesture.pressed(event) and not self.error
               and not (self.number_text and self.limited)):
             if not getattr(self, self.amount_property):
@@ -214,6 +231,8 @@ class PlaneDrag(MeshEdit):
 
     def handle_motion(self, event):
         if event.type != 'MOUSEMOVE':
+            return False
+        if event.mouse_x == self.last_x:
             return False
         self.pixels += (event.mouse_x-self.last_x) * gesture.gain(event)
         self.last_x = event.mouse_x

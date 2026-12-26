@@ -58,6 +58,9 @@ class RotationDrag(PlaneDrag):
         self.last_x = int(self.origin.x)
         context.window.cursor_warp(self.last_x, int(self.origin.y))
 
+    def pointer_sets_direction(self):
+        return self.axis_name == 'D'
+
     def handle_motion(self, event):
         if event.type in {'X', 'Y', 'Z', 'D'} and gesture.pressed(event):
             self.axis_name = 'D' if self.axis_name == event.type else event.type

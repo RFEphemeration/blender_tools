@@ -1,5 +1,6 @@
 """Rotate a triangular facet without opening remote high-valence corners."""
 from pathlib import Path
+from types import SimpleNamespace as NS
 from math import dist
 import sys
 
@@ -12,7 +13,7 @@ from ngon_low_poly.geometry import solid
 from ngon_low_poly.geometry.constraints import plane
 from ngon_low_poly.geometry.planes import dot
 from ngon_low_poly.geometry.topology import index_mesh, validate
-from ngon_low_poly.operators.face_rotate_topology import RotationSession
+from ngon_low_poly.operators.face_rotate_topology import FaceTranslateTopology, RotationSession
 
 addon.register()
 ops = bpy.ops.mesh
@@ -25,6 +26,37 @@ index_mesh(bm)
 face = bm.faces[0]
 face.select_set(True)
 bm.faces.active = face
+# Typed distance and vertical mouse motion must not rebuild an identical
+# island. Clearing the number returns to the accumulated horizontal drag.
+ctx = NS(edit_object=bpy.context.edit_object,
+         area=NS(header_text_set=lambda text: None, tag_redraw=lambda: None))
+cls = FaceTranslateTopology
+tool = type('Tool', cls.__bases__[:-1],
+            {k: v for k, v in vars(cls).items() if not k.startswith('_')})()
+assert tool.start_plane_drag(ctx, NS(mouse_x=0)) == {'RUNNING_MODAL'}
+
+
+def send(key, x=0):
+    return tool.modal(ctx, NS(type=key, mouse_x=x, value='PRESS', shift=False, ctrl=False))
+
+
+for key in ('PERIOD', 'ZERO', 'ZERO', 'ONE'):
+    send(key)
+cap = bm.faces.active
+for x in range(1, 101):
+    send('MOUSEMOVE', x)
+assert cap.is_valid and bm.faces.active == cap and abs(tool.distance - .001) < 1e-6
+send('LEFT_CTRL')
+assert not tool.snapped
+for _ in range(4):
+    send('BACK_SPACE')
+assert not tool.number_text and tool.distance > .001
+cap = bm.faces.active
+send('MOUSEMOVE', 100)
+assert cap.is_valid and bm.faces.active == cap
+assert send('ESC') == {'CANCELLED'}
+index_mesh(bm)
+assert len(bm.faces) == 320 and face.select and bm.faces.active == face
 session = RotationSession(bm, face)
 assert session.convex
 assert max(abs(dot(n, v.co)-d) for f, (n,d) in session.planes.items() for v in f.verts) < 1e-12
