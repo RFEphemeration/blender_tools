@@ -218,4 +218,22 @@ grab.offset = Vector((.1, .05, .12))
 grab.apply_edit(bm)
 assert notices == [({'WARNING'}, 'Free move kept. 3 connected faces are non-planar')], notices
 print('Local residual warp warning passed')
+# A signed edge slide remains exact until cleared or canceled.
+bm, v = cube()
+edge = next(iter(v.link_edges))
+edge.select_set(True)
+ctx.edit_object = bpy.context.edit_object
+grab.bm, grab.vertex, grab.adaptive = bm, False, False
+grab.start_patch(ctx, NS(mouse_x=0, mouse_y=0), 'SLIDE')
+for key in ('MINUS', 'PERIOD', 'FIVE'):
+    grab.modal(ctx, NS(type=key, value='PRESS'))
+assert grab.factor == -.5
+for point, start in grab.coords.items():
+    assert abs((point.co - start).length - 1) < 1e-6
+for key in ('BACK_SPACE', 'BACK_SPACE', 'ONE'):
+    grab.modal(ctx, NS(type=key, value='PRESS'))
+assert grab.patch_error and grab.modal(ctx, NS(type='RET', value='PRESS')) == {'RUNNING_MODAL'}
+assert grab.modal(ctx, NS(type='ESC')) == {'CANCELLED'}
+assert all(point.co == start for point, start in grab.coords.items())
+print('Typed edge factor and endpoint guard passed')
 addon.unregister()

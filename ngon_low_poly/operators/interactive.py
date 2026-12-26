@@ -96,10 +96,9 @@ class PlaneDrag(MeshEdit):
     def status(self, context):
         if self.number_text:
             unit = " deg" if self.amount_property == 'angle' else ""
-            label = f"[{self.number_text}{unit}]   {self.readout()}"
             problem = self.error or ("Outside travel" if self.limited else "")
-            hint = f"{problem}   Esc: cancel" if problem else gesture.CONFIRM_HINT
-            context.area.header_text_set(f"{label}   Backspace: edit   {hint}")
+            context.area.header_text_set(gesture.number_header(
+                self.number_text, self.readout(), problem, unit))
             return
         context.area.header_text_set(gesture.drag_header(
             self.readout(), controls=self.hint, error=self.error, limited=self.limited))
@@ -154,7 +153,7 @@ class PlaneDrag(MeshEdit):
 
     def preview_number(self, context):
         text = self.number_text
-        if text in {'-', '.', '-.'}:
+        if gesture.incomplete(text):
             self.error = "Enter a value"
         elif self.amount_property == 'depth' and float(text) < 0:
             self.error = "Use a positive depth"

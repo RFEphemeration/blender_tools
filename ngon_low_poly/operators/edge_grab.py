@@ -76,6 +76,7 @@ class EdgeGrab:
 
     def start_patch(self, context, event, mode):
         index_mesh(self.bm)
+        self.number_text = ""
         self.free_origin = Vector()
         self.patch = True
         self.patch_error = ""
@@ -122,7 +123,11 @@ class EdgeGrab:
         label = self.patch_readout()
         if self.limit_snapshot is not None:
             label = "Planar limit   " + label
-        context.area.header_text_set(gesture.drag_header(label, error=self.patch_error))
+        if self.number_text:
+            label = gesture.number_header(self.number_text, label, self.patch_error)
+        else:
+            label = gesture.drag_header(label, error=self.patch_error)
+        context.area.header_text_set(label)
 
     def reset_patch(self):
         if self.limit_snapshot is not None:
@@ -141,6 +146,22 @@ class EdgeGrab:
         self.reset_patch()
         self.patch_error = ""
         self.weld = False
+        try:
+            if gesture.incomplete(self.number_text):
+                raise ValueError("Enter a value")
+            value = float(self.number_text) if self.number_text else None
+            self.place_patch(context, snap and value is None, value)
+        except ValueError as exc:
+            self.patch_error = str(exc)
+        self.refresh(context)
+        self.patch_status(context)
+
+    def place_patch(self, context, snap, value):
+        if self.grab_mode == 'SLIDE' and value is not None:
+            if abs(value) > 1 or (self.vertex and value < 0):
+                raise ValueError("Use 0 to 1" if self.vertex else "Use -1 to 1")
+            if abs(value) == 1 and not self.adaptive:
+                raise ValueError("Enable topology changes to weld at 1")
         if self.grab_mode == 'FREE' or (self.grab_mode == 'PUSH' and self.lock != 'D'):
             center = sum(self.coords.values(), Vector()) / len(self.coords)
             base = self.free_origin.copy()
@@ -149,6 +170,13 @@ class EdgeGrab:
                     if axis != self.lock:
                         base[i] = 0
             offset = base + cursor_offset(context, center + base, self.delta, self.lock)
+            if value is not None:
+                if self.lock:
+                    offset = Vector(tuple(value if k == self.lock else 0 for k in 'XYZ'))
+                elif value and not (self.delta.length_squared or base.length_squared):
+                    raise ValueError("Choose an axis or drag to set the direction")
+                else:
+                    offset = offset.normalized() * value
             if snap and self.vertex and self.adaptive and self.grab_mode == 'PUSH' and not self.lock:
                 v, = self.coords
                 other = DragView(context).snap_neighbor(v, self.delta)
@@ -161,15 +189,17 @@ class EdgeGrab:
                 v.co += offset
         elif self.grab_mode == 'SLIDE' and self.vertex:
             v, = self.coords
-            try:
-                other, self.factor = DragView(context).slide(v, self.delta, snap and self.adaptive)
-                self.offset = other.co - v.co
-                v.co = v.co.lerp(other.co, self.factor)
-            except ValueError as exc:
-                self.patch_error = str(exc)
+            if value is not None and not self.delta.length_squared:
+                raise ValueError("Point toward a slide edge")
+            other, factor = DragView(context).slide(v, self.delta, snap and self.adaptive)
+            self.factor = factor if value is None else value
+            self.offset = other.co - v.co
+            v.co = v.co.lerp(other.co, self.factor)
         elif self.grab_mode == 'SLIDE':
             self.factor = max(-.9999, min(.9999, self.delta.x/gesture.SLIDE_PIXELS))
-            if snap and self.adaptive and abs(self.delta.x) >= gesture.SLIDE_PIXELS - gesture.SNAP_PIXELS:
+            if value is not None:
+                self.factor = value
+            elif snap and self.adaptive and abs(self.delta.x) >= gesture.SLIDE_PIXELS - gesture.SNAP_PIXELS:
                 self.factor = 1 if self.delta.x > 0 else -1
             if self.factor:
                 try:
@@ -179,11 +209,9 @@ class EdgeGrab:
                     self.patch_error = str(exc) + "   G: free move"
         else:
             self.offset = (0, 0, 0)
-            self.distance = self.delta.x * self.units_per_pixel
+            self.distance = self.delta.x * self.units_per_pixel if value is None else value
             for v in self.coords:
                 v.co += self.directions[v] * self.distance
-        self.refresh(context)
-        self.patch_status(context)
 
     def offer_free_limit(self, context):
         # A rejected endpoint must not silently commit a different move.
@@ -248,11 +276,19 @@ class EdgeGrab:
         if event.type in gesture.CANCEL:
             self.cancel(context)
             return {'CANCELLED'}
-        if event.type == 'MOUSEMOVE':
+        text = gesture.edit_number(self.number_text, event)
+        if text is not None:
+            self.number_text = text
+            self.patch_preview(context, gesture.snap_held(event))
+        elif self.number_text and event.type in gesture.CONTROLS:
+            return {'RUNNING_MODAL'}
+        elif event.type == 'MOUSEMOVE':
             if (self.limit_snapshot is not None
                     and self.last_mouse == Vector((event.mouse_x, event.mouse_y))):
                 return {'RUNNING_MODAL'}
             gesture.track_mouse(self, event)
+            if self.number_text and (self.lock or self.grab_mode == 'SLIDE' and not self.vertex):
+                return {'RUNNING_MODAL'}
             self.patch_preview(context, gesture.snap_held(event))
         elif (self.adaptive and (self.grab_mode == 'SLIDE' or self.vertex and self.grab_mode == 'PUSH')
               and event.type in gesture.CONTROLS):
@@ -279,7 +315,8 @@ class EdgeGrab:
                     self.apply_edit(self.bm)
                 except (ValueError, RuntimeError) as exc:
                     if (isinstance(exc, ValueError) and self.adaptive
-                            and self.grab_mode == 'FREE' and self.offer_free_limit(context)):
+                            and self.grab_mode == 'FREE' and not self.number_text
+                            and self.offer_free_limit(context)):
                         return {'RUNNING_MODAL'}
                     self.patch_preview(context, snapped)
                     self.patch_error = str(exc)

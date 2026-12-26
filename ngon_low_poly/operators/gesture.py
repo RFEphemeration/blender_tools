@@ -43,6 +43,15 @@ _DIGITS = {key: str(i) for i, key in enumerate(
 _DIGITS.update({f"NUMPAD_{i}": str(i) for i in range(10)})
 
 
+def number_header(text, label, problem="", unit=""):
+    hint = f"{problem}   Esc: cancel" if problem else CONFIRM_HINT
+    return f"[{text}{unit}]   {label}   Backspace: edit   {hint}"
+
+
+def incomplete(text):
+    return text in {'-', '.', '-.'}
+
+
 def edit_number(text, event):
     """Return the edited decimal string, or None for unrelated events."""
     if (event.type == 'MOUSEMOVE' or not pressed(event) or getattr(event, 'ctrl', False)

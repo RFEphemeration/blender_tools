@@ -369,6 +369,53 @@ def scenario():
     yield
     assert state() == result
     print('Numeric limit, edit, cancel, axis switch, confirm and undo passed', flush=True)
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add()
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='VERT')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bm = mesh()
+        v = max(bm.verts, key=lambda v: sum(v.co))
+        v.select_set(True)
+        bm.select_history.add(v)
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        bpy.ops.ed.undo_push(message='Typed grab')
+    yield
+    initial = state()
+    send('MOUSEMOVE')
+    yield
+    with override():
+        assert bpy.ops.mesh.ngon_move_vertex_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    type_keys('X', 'PERIOD', 'TWO', 'FIVE')
+    yield
+    assert abs(v.co.x - 1.25) < 1e-5
+    type_keys('G')
+    send('MOUSEMOVE', -40)
+    yield
+    type_keys('PERIOD', 'FIVE')
+    yield
+    assert abs(v.co.x) < 1e-5, v.co
+    type_keys('G', 'X', 'MINUS', 'FIVE', 'RET')
+    yield
+    assert v.co.x < -3, v.co
+    type_keys('BACK_SPACE', 'PERIOD', 'TWO', 'Y')
+    yield
+    assert (v.co - Vector((1, .8, 1))).length < 1e-5
+    type_keys('RET')
+    yield
+    result = state()
+    assert result != initial
+    with override():
+        bpy.ops.ed.undo()
+    yield
+    assert state() == initial
+    with override():
+        bpy.ops.ed.redo()
+    yield
+    assert state() == result
+    print('Numeric G, GG, GGG, correction, undo and redo passed', flush=True)
     print('Window limits test passed', flush=True)
 
 
