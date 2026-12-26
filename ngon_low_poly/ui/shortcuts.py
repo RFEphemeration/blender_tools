@@ -72,7 +72,9 @@ class PlanarShortcut(bpy.types.Operator):
         name = command(self.action, bm, context.window_manager.ngon_adaptive)
         if not name:
             return {'PASS_THROUGH'}
-        result = getattr(bpy.ops.mesh, name)('INVOKE_DEFAULT', planar_shortcut=True)
+        # Let the actual edit own its undo entry and Adjust Last Operation
+        # panel. The shortcut dispatcher is deliberately not registered.
+        result = getattr(bpy.ops.mesh, name)('INVOKE_DEFAULT', True, planar_shortcut=True)
         return {'CANCELLED'} if 'CANCELLED' in result else {'FINISHED'}
 
 

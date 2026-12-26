@@ -1,6 +1,6 @@
 """Explicit plane fitting for one or several polygons."""
 import bpy
-from .common import MeshEdit
+from .common import ImmediateEdit
 from ..geometry.constraints import fit, plane, warped
 from ..geometry.topology import commit
 
@@ -64,7 +64,7 @@ def relax_planes(mesh, indices, preserve, pinned=()):
                          ("; turn off Preserve Neighbor Planes" if preserve else ""))
 
 
-class MakePlanar(MeshEdit, bpy.types.Operator):
+class MakePlanar(ImmediateEdit, bpy.types.Operator):
     bl_idname = "mesh.ngon_make_planar"
     bl_label = "Make Faces Planar"
     bl_description = "Flatten selected polygons, adjusting conflicting selected planes together"

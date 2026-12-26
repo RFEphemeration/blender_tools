@@ -171,6 +171,50 @@ def scenario():
         assert coords() != before
         assert sorted(tuple(v.co) for v in bm.verts if v.select) == preview
         print('G'*presses, 'left click passed',flush=True)
+    def normals():
+        edit = bmesh.from_edit_mesh(bpy.context.edit_object.data)
+        return [f.normal.copy() for f in edit.faces]
+
+    with bpy.context.temp_override(window=window,area=area,region=viewport):
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.mesh.delete(type='VERT')
+        bpy.ops.mesh.select_mode(type='FACE')
+        bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
+        a,b,c,d = [bm.verts.new(co) for co in ((0,0,0),(1,0,0),(1,1,0),(0,1,.5))]
+        first = bm.faces.new((a,b,c))
+        second = bm.faces.new((a,c,d))
+        for f in (first, second):
+            f.select_set(True)
+        bm.faces.active = first
+        bm.normal_update()
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        before = normals()
+        expected = (before[0]+before[1]).normalized()
+        bpy.ops.ed.undo_push(message="Before transfer")
+        assert bpy.ops.mesh.ngon_transfer_normal('INVOKE_DEFAULT', True, mode='ACTIVE') == {'FINISHED'}
+    yield
+    assert all(n.z > .99999 for n in normals())
+    with bpy.context.temp_override(window=window,area=area,region=viewport):
+        last = bpy.context.window_manager.operators[-1]
+        assert last.bl_idname == 'MESH_OT_ngon_transfer_normal', last.bl_idname
+        last.properties.mode = 'AVERAGE'
+        bpy.ops.ed.undo_redo('EXEC_DEFAULT', True)
+    yield
+    assert len(normals()) == 2 and all((n-expected).length < 1e-5 for n in normals()), normals()
+    with bpy.context.temp_override(window=window,area=area,region=viewport):
+        bpy.ops.ed.undo()
+    yield
+    assert normals() == before, normals()
+    send('M')
+    send('M','RELEASE')
+    yield
+    assert len(normals()) == 1, normals()
+    assert bpy.context.window_manager.operators[-1].bl_idname == 'MESH_OT_ngon_merge'
+    with bpy.context.temp_override(window=window,area=area,region=viewport):
+        bpy.ops.ed.undo()
+    yield
+    assert normals() == before
+    print('Immediate edits and single-step undo passed',flush=True)
     print('Window test passed',flush=True)
 
 steps = scenario()

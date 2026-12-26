@@ -15,12 +15,13 @@ def register():
     from .operators.face_rotate_topology import FaceRotateTopology, FaceTranslateTopology
     from .operators.edge_transform import EdgeMove, EdgeRotate, EdgeMoveTopology, EdgeRotateTopology
     from .operators.face_merge import FaceMerge
+    from .operators.transfer_normal import TransferNormal
     from .operators.dissolve import DissolveVertex, DissolveEdge
     from .operators.planarize import MakePlanar
     from .operators.slide_cut import SlideCut
     from .operators.vertex_slide import VertexSlide
-    from .operators.vertex_rip_merge import VertexRipMerge
     from .operators.vertex_grab import VertexMove, VertexMoveTopology
+    from .operators.vertex_rip_merge import VertexRipMerge
     from .operators.simplify import Simplify
     from .operators.brush import BrushSettings, PlanarBrush
     from .ui.menus import NGON_MT_tools, menu
@@ -29,10 +30,10 @@ def register():
 
     global classes
     classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
-               EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, MakePlanar,
+               EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, TransferNormal, MakePlanar,
                DissolveVertex, DissolveEdge, SlideCut, VertexSlide,
-               VertexRipMerge, Simplify, BrushSettings, PlanarBrush, NGON_MT_tools, NGON_PT_tools,
                VertexMove, VertexMoveTopology,
+               VertexRipMerge, Simplify, BrushSettings, PlanarBrush, NGON_MT_tools, NGON_PT_tools,
                NGON_PT_brush, NGON_PT_native,
                shortcuts.PlanarShortcut)
     for cls in classes:

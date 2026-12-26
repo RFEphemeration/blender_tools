@@ -23,6 +23,12 @@ in the 3D View sidebar or **Mesh > Planar Modeling**.
 
 ### Planar Modeling tab
 
+In Object and Edit Mode the bottom status bar shows **Normals** and
+**Non-planar** for the active mesh. Normals counts distinct face directions
+using Simplify's default 0.1° tolerance. Non-planar counts polygons that
+fail the add-on's planarity check. Hidden faces and faces without a valid
+normal are excluded. The counts use the base mesh before modifiers.
+
 Press N in the viewport and choose **Planar Modeling**. With this tab
 visible, G moves a selected face, edge or vertex. R rotates
 a face or edge. **Allow Topology Changes** chooses the adaptive G/R
@@ -62,10 +68,11 @@ vertical. Distances, axes and pivot coordinates are in object space.
 
 ### Interactive face controls
 
-Merge, dissolve, planarization and simplification preview changes in the
-viewport as you adjust the dialog. OK accepts the preview. Cancel restores
-the original mesh. Simplification recalculates synchronously, so start with
-small meshes. Ctrl when launching opens numeric settings without live preview.
+Merge Faces, Transfer Face Normal, Dissolve and Make Planar apply immediately.
+Adjust settings in the bottom-left **Adjust Last Operation** panel or press
+**F9**. Adjustments replace the result in a single undo step. Ctrl-click a
+tool button to choose settings before applying. Simplify keeps its live
+preview dialog. OK accepts the preview and Cancel restores the original mesh.
 Corner Slide and Rip use horizontal motion, Shift for fine control and
 Enter or left-click to accept. Rip/Merge starts in merge mode for a pair
 of selected vertices. Press M to switch modes.
@@ -91,6 +98,7 @@ of selected vertices. Press M to switch modes.
 | Rotate Face Plane | Select one face. Set an axis and angle. Use the face center or supply a pivot. |
 | Rotate Face with Topology Changes | Select one face. Use the same rotation controls to split corners and cross supported edge and face collapses. |
 | Merge Faces Onto Plane | Select two or more edge-connected faces with one outer boundary. M replaces them with one planar polygon. |
+| Transfer Face Normal | Select two or more faces. Choose Active Face or Average to align their normals while keeping the faces separate. |
 | Dissolve Vertex to Plane | Select one interior vertex to replace its fan with one planar polygon. Average uses the mean incident normal through the boundary center. |
 | Dissolve Edge to Plane | Select one shared edge to merge its faces using the same planes as Merge Faces. |
 | Make Faces Planar | Select one or more polygons. Try their original normals first, then jointly adjust incompatible selected planes. |
@@ -134,6 +142,16 @@ Normals** to cancel instead. Active mode needs an incident active face.
 With the lock off, Merge can also leave already warped neighbors warped.
 The merged face and previously planar neighbors must remain planar.
 
+**Transfer Face Normal** changes the mesh geometry. **Active Face** keeps
+the last selected face fixed. **Average** rotates every selected face,
+including the active one, toward the equally weighted mean of the original
+normals. Opposing normals that cancel have no average direction.
+An isolated target rotates about its center. Connected faces hinge
+along shared edges and must end up on a common plane. The operator first
+tries to preserve surrounding planes, then allows adjacent triangles and
+already warped panels to flex unless **Lock Neighbor Normals** is enabled.
+If the constraints would collapse a face, the operation cancels.
+
 ### Repairing twisted polygons
 
 Concavity describes the shape of a surface. A separate issue is planarity.
@@ -157,6 +175,14 @@ Face and edge transforms also reconcile twisted neighbors automatically.
 Fixed-connectivity edits follow connected twisted polygons until they reach
 planar neighbors. A topology-changing edit rebuilds the connected island
 and can adjust twisted faces elsewhere on it. Cancel to restore the input.
+
+If warped neighbors prevent an exact face rotation, the tool can move
+just the selected face's corners. Planar neighboring n-gons keep their
+planes and adjacent triangles can tilt. Fixed rotation can leave already
+warped polygons warped. With topology changes enabled, the tool can split
+the bent panels around the moved corners. If the resulting triangles
+still have several possible connections at a corner, subsequent rotations
+can reuse the local fit even after every face is planar.
 
 ### When a corner needs to split
 
@@ -241,7 +267,9 @@ move too. The remaining face planes stay fixed.
   Enable **Allow Topology Changes** for **G** in the Planar Modeling tab.
   An inward move can cross successive faces on a closed mesh while the
   selected crease survives. If surrounding
-  planes block the move, the tool can triangulate panels that would warp.
+  planes block the move, the tool splits bent panels locally. It keeps
+  planar sections together and can retain an already warped portion where
+  none of its vertices moved. Complex bends may still need triangles.
   This local fallback does not detect collisions with distant surfaces.
 
 ## Sculpt Brushes

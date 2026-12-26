@@ -132,6 +132,15 @@ class MeshEdit:
         return {'FINISHED'}
 
 
+class ImmediateEdit(MeshEdit):
+    """Use Blender's registered undo/redo operator for option changes."""
+
+    def invoke(self, context, event):
+        if event.ctrl and not self.planar_shortcut:
+            return context.window_manager.invoke_props_dialog(self)
+        return self.execute(context)
+
+
 def check_mesh(mesh, bm):
     if mesh.shape_keys:
         raise ValueError("Shape keys are unsupported")

@@ -8,6 +8,7 @@ def draw_tools(layout):
     layout.operator("mesh.ngon_rotate")
     layout.operator("mesh.ngon_rotate_topology")
     layout.operator("mesh.ngon_merge")
+    layout.operator("mesh.ngon_transfer_normal")
     layout.operator("mesh.ngon_make_planar")
     layout.separator()
     layout.operator("mesh.ngon_move_edge")

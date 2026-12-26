@@ -1,10 +1,10 @@
 import bpy
-from .common import MeshEdit
+from .common import ImmediateEdit
 from ..geometry.constraints import warped
 from ..geometry.topology import commit, merge_region
 
 
-class FaceMerge(MeshEdit, bpy.types.Operator):
+class FaceMerge(ImmediateEdit, bpy.types.Operator):
     bl_idname = "mesh.ngon_merge"
     bl_label = "Merge Faces Onto Plane"
 

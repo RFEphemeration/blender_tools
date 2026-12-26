@@ -18,7 +18,7 @@ wm = NS(invoke_props_dialog=lambda op, width: {'RUNNING_MODAL'}, modal_handler_a
 start = NS(ctrl=False, mouse_x=0)
 for cls in addon.classes:
     name = getattr(cls, 'bl_idname', '')
-    if name not in {'mesh.ngon_merge','mesh.ngon_dissolve_edge','mesh.ngon_dissolve_vertex',
+    if name not in {'mesh.ngon_merge','mesh.ngon_transfer_normal','mesh.ngon_dissolve_edge','mesh.ngon_dissolve_vertex',
                     'mesh.ngon_make_planar','mesh.ngon_simplify','mesh.move_keep_normals',
                     'mesh.vertex_rip_merge_keep_normals'}:
         continue
@@ -32,7 +32,7 @@ for cls in addon.classes:
     faces = [(i,(i+1)%4,4) for i in range(4)]
     if name == 'mesh.vertex_rip_merge_keep_normals':
         faces.append((3,2,1,0))
-    if name in {'mesh.ngon_merge','mesh.ngon_dissolve_edge','mesh.ngon_make_planar'}:
+    if name in {'mesh.ngon_merge','mesh.ngon_transfer_normal','mesh.ngon_dissolve_edge','mesh.ngon_make_planar'}:
         pts = pts[:3] + [(-1,1,.2)]
         faces = [(0,1,2),(2,3,0)] if name != 'mesh.ngon_make_planar' else [(0,1,2,3)]
     data.from_pydata(pts,[],faces)
@@ -48,7 +48,7 @@ for cls in addon.classes:
     bm.faces.active = bm.faces[0]
     if name.endswith('edge'):
         bm.edges.get([bm.verts[0],bm.verts[2]]).select_set(True)
-    elif name == 'mesh.ngon_merge':
+    elif name in {'mesh.ngon_merge', 'mesh.ngon_transfer_normal'}:
         for face in bm.faces:
             face.select_set(True)
     elif name == 'mesh.ngon_make_planar':
@@ -63,6 +63,13 @@ for cls in addon.classes:
         return ([(tuple(v.co),v.select) for v in bm.verts],
                 [tuple(v.index for v in f.verts) for f in bm.faces],getattr(bm.faces.active,'index',None))
     before = state()
+    if name in {'mesh.ngon_merge', 'mesh.ngon_transfer_normal', 'mesh.ngon_make_planar',
+                'mesh.ngon_dissolve_edge', 'mesh.ngon_dissolve_vertex'}:
+        assert tool.invoke(ctx, start) == {'FINISHED'}
+        assert state() != before and getattr(tool, 'snapshot', None) is None
+        print(name, 'immediate execution passed')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        continue
     for confirm in (False, True):
         assert tool.invoke(ctx,start) == {'RUNNING_MODAL'}
         if hasattr(tool,'distance'):

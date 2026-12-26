@@ -61,9 +61,13 @@ def validate_patch(edges, faces, previous, planar_indices=None):
                     raise ValueError("Self-crossing polygon")
 
 
-def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=False):
+def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=False,
+            target_normals=None):
     characteristic = len(bm.verts) - len(bm.edges) + len(bm.faces)
     old = {f: f.normal.copy() for f in bm.faces}
+    # An explicit normal transfer may intentionally rotate beyond 90°.
+    for index, normal in (target_normals or {}).items():
+        old[bm.faces[index]] = normal
     if local:
         positions = {v: v.co.copy() for v in bm.verts}
         boundaries = {f: tuple(f.verts) for f in bm.faces}
@@ -94,13 +98,13 @@ def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=Fals
     validate_patch({e for f in faces for e in f.edges}, faces, old, planar_indices)
 
 
-def commit(bm, edit, planar_indices=None, *, allow_existing_warp=False):
+def commit(bm, edit, planar_indices=None, *, allow_existing_warp=False, target_normals=None):
     index_mesh(bm)
     trial = bm.copy()
     try:
         index_mesh(trial)
         checked(trial, edit, local=True, planar_indices=planar_indices,
-                allow_existing_warp=allow_existing_warp)
+                allow_existing_warp=allow_existing_warp, target_normals=target_normals)
     finally:
         trial.free()
     edit(bm)

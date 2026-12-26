@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from pathlib import Path
 import bpy
 import bmesh
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 source = sys.argv[-1] if '--' in sys.argv else Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(source))
@@ -464,6 +464,58 @@ assert len(mesh().faces.active.verts) == 6
 assert ops.ngon_translate_topology(distance=1.3) == {'FINISHED'}
 assert len(mesh().faces.active.verts) == 3
 
+# Moving a hexagon's rim needs one diagonal, not four triangles.
+for distance in (-.2, .2):
+    bm = setup([(-1,0,0),(1,0,0),(2,1,0),(1,2,0),(-1,2,0),(-2,1,0)],
+               [(0,1,2,3,4,5)])
+    pick_edge(bm, bm.edges.get([bm.verts[0], bm.verts[1]]))
+    assert ops.ngon_move_edge_topology(distance=distance) == {'FINISHED'}
+    assert len(mesh().faces) == 2 and all(len(f.verts) == 4 and not warped(f) for f in bm.faces)
+
+# The active face is fixed, its neighbor hinges, and separate faces rotate
+# about their own centers even if their normals differ by 90 or 180 degrees.
+bm = setup([(0,0,0),(1,0,0),(1,1,0),(0,1,0),(2,0,1),(2,1,1),
+            (3,0,2),(3,1,2),(3,0,3),(5,0,4),(5,1,4),(6,0,4)],
+           [(0,1,2,3),(1,4,5,2),(6,7,8),(9,10,11)])
+for f in bm.faces:
+    f.select_set(True)
+bm.faces.active = bm.faces[0]
+before = [v.co.copy() for v in bm.verts]
+centers = [f.calc_center_median() for f in bm.faces]
+assert ops.ngon_transfer_normal() == {'FINISHED'}
+assert len(mesh().faces) == 4 and bm.faces.active == bm.faces[0]
+assert all(f.select and f.normal.z > .99999 for f in bm.faces)
+assert all(bm.verts[i].co == before[i] for i in range(4))
+assert abs(bm.verts[4].co.x-1-sqrt(2)) < 1e-5
+assert all((bm.faces[i].calc_center_median()-centers[i]).length < 1e-5 for i in (2,3))
+
+# The shared edge stays put while both sides rotate, including the active face.
+bm = setup([(0,0,0),(1,0,0),(1,1,0),(0,1,.5)], [(0,1,2),(0,2,3)])
+for f in bm.faces:
+    f.select_set(True)
+expected = (bm.faces[0].normal + bm.faces[1].normal).normalized()
+assert ops.ngon_transfer_normal(mode='AVERAGE') == {'FINISHED'}
+assert len(mesh().faces) == 2 and len(bm.edges) == 5
+assert all((f.normal-expected).length < 1e-5 for f in bm.faces)
+assert bm.verts[0].co.length < 1e-5 and (bm.verts[2].co-Vector((1,1,0))).length < 1e-5
+
+bm = setup([(0,0,0),(1,0,0),(0,1,0),(3,0,2),(3,2,2),(3,0,4),
+            (6,0,0),(6,0,1),(7,0,0)], [(0,1,2),(3,4,5),(6,7,8)])
+for f in bm.faces:
+    f.select_set(True)
+bm.faces.active = None
+centers = [f.calc_center_median() for f in bm.faces]
+assert ops.ngon_transfer_normal(mode='AVERAGE') == {'FINISHED'}
+assert all((f.normal-Vector((1,1,1)).normalized()).length < 1e-5 for f in mesh().faces)
+assert all((f.calc_center_median()-centers[f.index]).length < 1e-5 for f in bm.faces)
+
+bm = setup()
+for f in bm.faces:
+    f.select_set(abs(f.normal.z) > .99)
+before = [v.co.copy() for v in bm.verts]
+assert ops.ngon_transfer_normal(mode='AVERAGE') == {'CANCELLED'}
+assert before == [v.co for v in mesh().verts]
+
 # Large regions, concavity, holes and disconnected selections.
 for omitted, valid in [(set(),True), ({0},True), ({6},False), (set(range(5,10)),False)]:
     bm = setup([(x,y,0) for y in range(6) for x in range(6)],
@@ -506,7 +558,6 @@ for mode in ['AVERAGE', 'ACTIVE']:
                [(i,(i+1)%4,4) for i in range(4)])
     for f in bm.faces:
         f.select_set(True)
-    from mathutils import Vector
     normal = sum((f.normal for f in bm.faces), Vector()).normalized()
     center = sum((v.co for v in bm.verts if v.index != 4), Vector()) / 4
     if mode == 'ACTIVE':

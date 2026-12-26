@@ -19,7 +19,8 @@ class NGON_PT_tools(bpy.types.Panel):
         suffix = "_topology" if context.window_manager.ngon_adaptive else ""
         for title, commands in (
             ("Face", [("ngon_translate"+suffix, "Translate   G"), ("ngon_rotate"+suffix, "Rotate   R"),
-                      ("ngon_merge", "Merge   M"), ("ngon_make_planar", "Make Planar")]),
+                      ("ngon_merge", "Merge   M"), ("ngon_make_planar", "Make Planar"),
+                      ("ngon_transfer_normal", "Transfer Face Normal")]),
             ("Edge", [("ngon_move_edge"+suffix, "Move   G"), ("ngon_rotate_edge"+suffix, "Rotate   R"),
                       ("ngon_dissolve_edge", "Dissolve   Ctrl X")]),
             ("Vertex", [("ngon_move_vertex"+suffix, "Move   G"), ("vertex_rip_merge_keep_normals", "Rip / Merge   V / M"),

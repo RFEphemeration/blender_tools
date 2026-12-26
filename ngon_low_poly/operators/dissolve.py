@@ -2,7 +2,7 @@
 import bpy
 import bmesh
 from mathutils import Vector
-from .common import MeshEdit
+from .common import ImmediateEdit
 from ..geometry.planes import Plane
 from ..geometry.topology import commit, merge, fit_region
 from ..geometry.constraints import plane
@@ -31,7 +31,7 @@ def dissolve_vertex(bm, index, active_index=None, strict=False):
     return result
 
 
-class Dissolve(MeshEdit):
+class Dissolve(ImmediateEdit):
     mode: bpy.props.EnumProperty(name="Normal", items=[
         ('AVERAGE', "Average", ""), ('ACTIVE', "Active Face", "")])
     strict: bpy.props.BoolProperty(name="Lock Neighbor Normals", default=False)
