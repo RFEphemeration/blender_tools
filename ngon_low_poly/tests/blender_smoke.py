@@ -587,6 +587,19 @@ corner(bm, bm.faces.active.verts[0])
 assert ops.move_keep_normals(distance=.25) == {'FINISHED'}
 assert len(mesh().faces) == 7
 
+# A raised corner on an octagonal prism only needs one new diagonal.
+from math import cos, sin, tau
+ring = [(cos(tau*i/8), sin(tau*i/8)) for i in range(8)]
+bm = setup([(x,y,z) for z in (0,1) for x,y in ring],
+           [tuple(range(8,16)), tuple(reversed(range(8)))] +
+           [(i,(i+1)%8,(i+1)%8+8,i+8) for i in range(8)])
+corner(bm, bm.verts[8])
+for height in (.1, .05):
+    assert ops.move_keep_normals(distance=height) == {'FINISHED'}
+    bm = mesh()
+    assert len(bm.faces) == 11 and any(len(f.verts) == 7 for f in bm.faces)
+    assert bm.verts[8] in bm.faces.active.verts and bm.verts[8].select
+
 bm = setup([(1,0,0), (0,1,0), (-1,0,0), (0,-1,0), (0,0,1)],
            [(0,1,4), (1,2,4), (2,3,4), (3,0,4), (3,2,1,0)])
 corner(bm, bm.verts[4])

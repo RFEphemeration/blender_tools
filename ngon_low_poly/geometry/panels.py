@@ -94,3 +94,19 @@ def split_panel(bm, face, parts):
             if new is None:
                 raise ValueError("Cannot split bent panel")
             panels.append(new)
+    return panels
+
+
+def split_bent_panels(bm, triangles, moving, original):
+    """Apply a local partition, keeping the active face on the moved corner."""
+    co = {v: v.co for v in original}
+    for face, tris in triangles.items():
+        if moving.isdisjoint(face.verts):
+            continue
+        parts = partition(list(face.verts), tris, co, moving, original=original)
+        if len(parts) <= 1:
+            continue
+        active = face == bm.faces.active
+        pieces = split_panel(bm, face, parts)
+        if active:
+            bm.faces.active = max(pieces, key=lambda f: len(moving.intersection(f.verts)))

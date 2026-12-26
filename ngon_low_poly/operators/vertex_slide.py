@@ -1,14 +1,15 @@
 import bpy
-import bmesh
+from ..geometry.panels import split_bent_panels, tessellate
 from .common import MeshEdit, corner
 from ..geometry.constraints import plane, fit
 from ..geometry.topology import commit
 
 
 def slide(mesh, face, vertex, distance):
+    original = {v: v.co.copy() for v in face.verts}
+    triangles = tessellate(mesh, [face]) if len(face.verts) > 3 else {}
     fit({face: plane(face).translated(distance)}, [vertex])
-    if len(face.verts) > 3:
-        bmesh.ops.triangulate(mesh, faces=[face])
+    split_bent_panels(mesh, triangles, {vertex}, original)
 
 
 class VertexSlide(MeshEdit, bpy.types.Operator):

@@ -6,7 +6,7 @@ from mathutils import Vector
 from .common import check_mesh
 from .planarize import relax_planes
 from ..geometry.constraints import warped
-from ..geometry.panels import partition, split_panel, tessellate
+from ..geometry.panels import split_bent_panels, tessellate
 from ..geometry.topology import commit, index_mesh
 
 
@@ -128,11 +128,7 @@ def patch_move(bm, mode, offset, amount, adaptive, flatten=True, vertex=False, w
         return
     bent = [f for f in faces if warped(f)]
     if bent and mode == 'PUSH' and adaptive:
-        triangles = tessellate(bm, bent)
-        co = {v: v.co for v in original}
-        for face, tris in triangles.items():
-            parts = partition(list(face.verts), tris, co, verts, original=original)
-            split_panel(bm, face, parts)
+        split_bent_panels(bm, tessellate(bm, bent), verts, original)
     elif bent:
         relax_planes(bm, [f.index for f in faces], True, pinned=verts)
 

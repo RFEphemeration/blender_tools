@@ -2,7 +2,7 @@
 from mathutils import Vector
 from .constraints import plane, warped
 from .intersections import closest_intersection
-from .panels import partition, split_panel
+from .panels import split_bent_panels
 
 
 def fit_merge_boundary(bm, face, target, *, flex=False):
@@ -67,15 +67,7 @@ def fit_merge_boundary(bm, face, target, *, flex=False):
     moved = {v for v in positions if (positions[v]-v.co).length > 1e-6}
     for v, co in positions.items():
         v.co = co
-    co = {v: v.co for v in original}
-    for f, parts in panels.items():
-        if moved.isdisjoint(f.verts):
-            continue
-        f.normal_update()
-        if not warped(f):
-            continue
-        parts = partition(list(f.verts), parts, co, moved, original=original)
-        split_panel(bm, f, parts)
+    split_bent_panels(bm, panels, moved, original)
 
 
 def relax_rim(bm, face, target):
