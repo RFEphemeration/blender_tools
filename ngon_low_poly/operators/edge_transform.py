@@ -9,6 +9,7 @@ from .edge_grab import EdgeGrab, cursor_offset
 from ..geometry.constraints import fit, plane, rotation_limit
 from ..geometry.limits import CONTACT
 from ..geometry.planes import Plane, dot
+from ..geometry.strategies import solve_edge_move
 from ..geometry.slide import clip_slide
 from ..geometry.patch import rebuild
 from ..geometry.solid import ConvexSolid
@@ -216,38 +217,7 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
         return self.endpoint_moves()
 
     def generate_preview(self):
-        if not self.session.closed:
-            moves = self.direct_moves()
-            if moves:
-                return self.session.flex_patch(moves)
-        try:
-            targets = self.targets()
-        except ValueError:
-            if self.parallel or self.direction == 'D':
-                raise
-            return self.session.flex_patch(self.endpoint_moves())
-        try:
-            result = self.session.transform(targets, self.limit)
-        except ValueError:
-            if self.parallel:
-                raise
-            return self.session.flex_patch(self.endpoint_moves())
-        if self.parallel or self.direction == 'D':
-            return result
-        # Keep clean plane intersections when they hit the requested edge
-        # or remove a panel. Otherwise split locally to follow the mouse.
-        verts, faces = result
-        endpoints = set(faces[0].verts).intersection(faces[self.session.second_index].verts)
-        moves = self.endpoint_moves()
-        if len(faces) < len(self.session.faces) or all(
-                min((v.co-p).length for v in endpoints) < 1e-5 for p in moves.values()):
-            return result
-        try:
-            direct = self.session.flex_patch(moves)
-        except ValueError:
-            return result
-        self.session.delete(verts)
-        return direct
+        return solve_edge_move(self)
 
     def endpoint_moves(self):
         a, b = self.edge.verts

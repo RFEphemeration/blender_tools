@@ -2,15 +2,14 @@
 from itertools import combinations
 from math import dist
 import bpy
-from mathutils import Vector
 from .face_rotate import RotationDrag, FaceRotationDrag
 from .face_translate import TranslationDrag
-from ..geometry.contacts import short_neighbors
+from ..geometry.strategies import solve_face
 from ..geometry.slide import clip_slide
 from .common import selected
 from .island_preview import TransformSession, IslandPreview
-from ..geometry.constraints import rotation_limit, local_face_moves
-from ..geometry.patch import CornerFanError, rebuild
+from ..geometry.constraints import rotation_limit
+from ..geometry.patch import rebuild
 from ..geometry.limits import CONTACT
 from ..geometry.planes import dot
 from ..geometry.solid import ConvexSolid
@@ -49,44 +48,7 @@ class RotationSession(TransformSession):
         return self.build(points, faces, target)
 
     def generate(self, target, distance=None):
-        try:
-            if distance is not None:
-                return self.rebuild_translation(target, distance)
-            return self.rebuild_rotation(target)
-        except ValueError as exc:
-            active = self.faces[0]
-            # A previous rotation can leave a fully planar but still
-            # ambiguous fan of triangles around the same selected corner.
-            twisted = any(f in self.warped for v in active.verts for f in v.link_faces)
-            crowded = any(len(v.link_faces) > 3 for v in active.verts)
-            if self.solid or not (twisted or crowded or isinstance(exc, CornerFanError)):
-                raise
-            for vertex in active.verts:
-                if len(vertex.link_faces) == 4 and all(e.is_manifold for e in vertex.link_edges):
-                    try:
-                        return self.rebuild_rotation(target, alternate=vertex)
-                    except ValueError:
-                        continue
-            normal = Vector(target.normal)
-            if normal.dot(active.normal) <= 0:
-                raise
-            try:
-                moves = local_face_moves(active, target, self.warped, self.limit)
-                return self.flex_patch(moves)
-            except ValueError:
-                # Near-parallel supporting planes can send the corner far
-                # beyond the next edge. Split only the newly bent panels
-                # instead of insisting that those supports stay fixed.
-                moves = {v: v.co + normal*(target.offset-normal.dot(v.co)) for v in active.verts}
-                if any((point-v.co).length > self.limit for v, point in moves.items()):
-                    raise
-                try:
-                    return self.flex_patch(moves)
-                except ValueError:
-                    collapse = short_neighbors(active, moves, self.limit)
-                    if not collapse:
-                        raise
-                    return self.flex_patch(moves, collapse)
+        return solve_face(self, target, distance)
 
     def rebuild_rotation(self, target, *, alternate=None):
         points, faces = (self.solid.cut(target) if self.solid else
