@@ -76,6 +76,22 @@ bm.faces.ensure_lookup_table()
 for face in bm.faces[:3]:
     face.select_set(True)
 assert ui.command('MERGE',bm,True) == 'ngon_merge'
+bpy.ops.mesh.select_mode(type='EDGE')
+bpy.ops.mesh.select_all(action='DESELECT')
+edge = next(iter(bm.edges))
+edge.select_set(True)
+bm.select_history.add(edge)
+assert bpy.ops.mesh.ngon_slide_cut(depth=.25) == {'FINISHED'}
+assert bm.select_mode == {'EDGE'}
+for adaptive in (False, True):
+    suffix = '_topology' if adaptive else ''
+    assert ui.command('MOVE', bm, adaptive) == 'ngon_translate' + suffix
+    assert ui.command('ROTATE', bm, adaptive) == 'ngon_rotate' + suffix
+assert bpy.ops.mesh.ngon_translate_topology(distance=.03) == {'FINISHED'}
+assert ui.command('MOVE', bm, True) == 'ngon_translate_topology'
+bm.select_history.clear()
+bm.select_history.add(bm.faces.active.edges[0])
+assert ui.command('MOVE', bm, True) == 'ngon_move_edge_topology'
 km = ui.bindings[0][0]
 addon.unregister()
 assert not any(i.idname == 'mesh.ngon_shortcut' for i in km.keymap_items)

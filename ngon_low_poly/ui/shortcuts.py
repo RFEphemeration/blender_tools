@@ -31,8 +31,13 @@ def command(action, bm, adaptive):
     nf = sum(f.select for f in bm.faces)
     edge = ne == 1 and nv == 2
     if action in {'MOVE', 'ROTATE'}:
-        if action == 'MOVE' and ne and 'EDGE' in bm.select_mode and nv == len(
-                {v for e in bm.edges if e.select for v in e.verts}):
+        # Cut and Slide leaves its new panel active in the original
+        # selection mode. An explicitly picked perimeter still moves as edges.
+        active = bm.faces.active
+        panel = (nf == 1 and active is not None and active.select
+                 and bm.select_history.active == active and nv == ne == len(active.verts))
+        if (not panel and action == 'MOVE' and ne and 'EDGE' in bm.select_mode
+                and nv == len({v for e in bm.edges if e.select for v in e.verts})):
             op = 'ngon_move_edge'
         elif nf == 1:
             op = 'ngon_translate' if action == 'MOVE' else 'ngon_rotate'

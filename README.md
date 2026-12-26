@@ -38,6 +38,9 @@ corner or edge (Ctrl+Shift+B also works). Unsupported selections pass
 through to Blender. Hide the sidebar or switch tabs to get normal key
 behavior back. The add-on removes its keymap entries when disabled.
 
+After Cut and Slide, G and R act on the new face even in Edge Select mode.
+Selecting its perimeter manually restores edge movement.
+
 In Edge or Vertex Select mode, tap G to cycle through the three modes.
 A fourth G returns to push/pull without ending the drag. Each mode starts
 at the current mouse position. Each switch discards the previous preview and starts from the original mesh.
