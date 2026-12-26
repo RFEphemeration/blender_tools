@@ -2,10 +2,10 @@
 import bmesh
 from mathutils import Vector
 from .constraints import warped
-from .limits import CONTACT
+from .limits import CONTACT, last_valid
 from .panels import checked_tessellation, split_bent_panels, tessellate
 from .relax import relax_planes
-from .topology import commit, index_mesh
+from .topology import checked, commit, index_mesh
 
 
 def rails(edges, positive):
@@ -160,3 +160,23 @@ def commit_grab(bm, mode, offset, amount, adaptive, *, vertex, weld):
                 raise
     commit(bm, lambda mesh: apply(mesh, "keep"), planar_indices=set())
     return False
+
+
+def bounded_free_offset(bm, offset, *, vertex):
+    """Find a planar fallback for a rejected adaptive grab without editing bm."""
+    direction = Vector(offset)
+
+    def accepts(fraction):
+        trial = bm.copy()
+        try:
+            index_mesh(trial)
+            checked(trial, lambda mesh: patch_move(
+                mesh, 'FREE', direction * fraction, 0, True, repair='split', vertex=vertex),
+                local=True, allow_existing_warp=True)
+            return True
+        except ValueError:
+            return False
+        finally:
+            trial.free()
+
+    return direction * last_valid(1., accepts, steps=12)

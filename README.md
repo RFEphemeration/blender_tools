@@ -57,8 +57,11 @@ a slide or free move the tool holds the moved vertices fixed and tries to flatte
 every face touching them, including faces sharing only one corner. With
 topology changes enabled, the tool can split bent panels if that fit fails.
 Unmoved portions of previously warped faces can retain their original warp.
-If repair fails, a valid move is kept with a warning. Flipped faces
-and collapsed edges still block confirmation.
+If repair fails, a valid move is kept with a warning. If an adaptive
+GGG move would flip a face or collapse an edge, confirmation tries a
+shorter planar move along the same direction. When **Planar limit**
+appears, adjust from there, confirm again to accept, or press Esc to cancel.
+Numeric offsets still require a valid endpoint.
 
 Expand **Blender Tools** at the bottom for Blender's native **Make Faces
 Planar**, **Limited Dissolve**, and **Decimate Geometry**. These act on the

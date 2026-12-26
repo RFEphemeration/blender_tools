@@ -2,12 +2,14 @@
 from pathlib import Path
 import sys
 from math import atan
-from mathutils import Vector
+from types import SimpleNamespace as NS
+from mathutils import Matrix, Vector
 import bpy
 import bmesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ngon_low_poly as addon
+from ngon_low_poly.operators.edge_grab import EdgeGrab
 from ngon_low_poly.geometry.constraints import warped
 from ngon_low_poly.geometry.topology import index_mesh
 from ngon_low_poly.operators.face_rotate import FaceRotationDrag
@@ -78,11 +80,48 @@ for axis in [(1, 0, 0), (1, .01, 0), (1, .3, 0)]:
     assert samples[130] > .41
     drag.restore()
 
+def check_limit(trial, vertex, delta):
+    messages = []
+    context = NS(area=NS(header_text_set=messages.append),
+                 region=NS(type='WINDOW', width=800, height=600),
+                 region_data=NS(perspective_matrix=Matrix.Identity(4)),
+                 edit_object=bpy.context.edit_object)
+    op = EdgeGrab()
+    op.adaptive, op.vertex, op.bm = True, vertex, trial
+    op.refresh = lambda context: trial.normal_update()
+    before = [(v.co.copy(), v.select) for v in trial.verts]
+    for key in ('ESC', 'RET'):
+        op.start_patch(context, NS(mouse_x=0, mouse_y=0), 'FREE')
+        op.offset = delta
+        for v in op.coords:
+            v.co += delta
+        assert op.modal(context, NS(type='LEFTMOUSE', value='PRESS')) == {'RUNNING_MODAL'}
+        assert 'Planar limit' in messages[-1]
+        assert 0 < op.offset.length < delta.length
+        assert op.offset.normalized().dot(delta.normalized()) > .99999
+        if key == 'ESC':
+            accepted = op.offset.copy()
+            op.modal(context, NS(type='MOUSEMOVE', mouse_x=1, mouse_y=0, shift=True))
+            assert (op.offset - accepted - Vector((.00025, 0, 0))).length < 1e-6
+        result = op.modal(context, NS(type=key, value='PRESS'))
+        if key == 'ESC':
+            assert result == {'CANCELLED'}
+            assert [(v.co, v.select) for v in trial.verts] == before
+        else:
+            assert result == {'FINISHED'} and count() == 0
+
+
 # Pull each corner and edge through the inset height. Blender's choice
 # of implicit quad diagonal must not change which side can be repaired.
 for vertex in (True, False):
     move = ops.ngon_move_vertex_topology if vertex else ops.ngon_move_edge_topology
-    for item in (top.verts if vertex else top.edges):
+    items = list(top.verts if vertex else top.edges)
+    limit_item = (max(items, key=lambda v: v.co.x) if vertex else
+                  max(items, key=lambda e: sum(v.co.x for v in e.verts)))
+    for item in [*items, None]:
+        limit = item is None
+        if limit:
+            item = limit_item
         data = bpy.data.meshes.new('Inset')
         bm.to_mesh(data)
         obj = bpy.data.objects.new('Inset', data)
@@ -96,6 +135,10 @@ for vertex in (True, False):
         trial = bmesh.from_edit_mesh(data)
         index_mesh(trial)
         (trial.verts if vertex else trial.edges)[item.index].select_set(True)
+        if limit:
+            check_limit(trial, vertex, Vector((-3, 0, 0) if vertex else (.22, -.18, .04)))
+            bpy.ops.object.mode_set(mode='OBJECT')
+            continue
         delta = Vector((.01, .01, -.27))
         expected = [v.co + delta for v in trial.verts if v.select]
         assert len(expected) == (1 if vertex else 2)

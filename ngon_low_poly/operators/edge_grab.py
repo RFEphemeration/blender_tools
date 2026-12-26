@@ -5,7 +5,7 @@ from .projection import DragView, cursor_offset
 from mathutils import Vector
 from . import gesture
 from .common import check_mesh
-from ..geometry.grab import commit_grab, rails
+from ..geometry.grab import bounded_free_offset, commit_grab, rails
 from ..geometry.topology import index_mesh
 
 
@@ -74,6 +74,7 @@ class EdgeGrab:
 
     def start_patch(self, context, event, mode):
         index_mesh(self.bm)
+        self.free_origin = Vector()
         self.patch = True
         self.patch_error = ""
         self.grab_mode = mode
@@ -125,7 +126,12 @@ class EdgeGrab:
         self.weld = False
         if self.grab_mode == 'FREE' or (self.grab_mode == 'PUSH' and self.lock != 'D'):
             center = sum(self.coords.values(), Vector()) / len(self.coords)
-            offset = cursor_offset(context, center, self.delta, self.lock)
+            base = self.free_origin.copy()
+            if self.lock:
+                for i, axis in enumerate('XYZ'):
+                    if axis != self.lock:
+                        base[i] = 0
+            offset = base + cursor_offset(context, center + base, self.delta, self.lock)
             if snap and self.vertex and self.adaptive and self.grab_mode == 'PUSH' and not self.lock:
                 v, = self.coords
                 other = DragView(context).snap_neighbor(v, self.delta)
@@ -161,6 +167,20 @@ class EdgeGrab:
                 v.co += self.directions[v] * self.distance
         self.refresh(context)
         self.patch_status(context, self.patch_error)
+
+    def offer_free_limit(self, context):
+        # A rejected endpoint must not silently commit a different move.
+        offset = bounded_free_offset(self.bm, self.offset, vertex=self.vertex)
+        if not offset.length_squared:
+            return False
+        self.free_origin = offset.copy()
+        self.delta.zero()
+        self.offset = offset
+        for v, start in self.coords.items():
+            v.co = start + offset
+        self.refresh(context)
+        self.patch_status(context, "Planar limit   " + self.patch_readout())
+        return True
 
     def apply_edit(self, bm):
         mode = getattr(self, 'grab_mode', 'PUSH')
@@ -220,6 +240,9 @@ class EdgeGrab:
                 try:
                     self.apply_edit(self.bm)
                 except (ValueError, RuntimeError) as exc:
+                    if (isinstance(exc, ValueError) and self.adaptive
+                            and self.grab_mode == 'FREE' and self.offer_free_limit(context)):
+                        return {'RUNNING_MODAL'}
                     self.patch_preview(context, snapped)
                     self.patch_status(context, str(exc) + "   Adjust or Esc")
                     self.report({'WARNING'}, str(exc))
