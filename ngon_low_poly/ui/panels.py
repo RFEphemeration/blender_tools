@@ -29,11 +29,19 @@ class NGON_PT_tools(bpy.types.Panel):
         ):
             layout.label(text=title)
             col = layout.column(align=True)
+            # Keep paired transforms together when both labels fit.
+            width = context.region.width / context.preferences.system.ui_scale
+            if title in {'Face', 'Edge'} and width >= 260:
+                row = col.row(align=True)
+                for name, label in commands[:2]:
+                    row.operator("mesh."+name, text=label)
+                commands = commands[2:]
             for name, label in commands:
                 col.operator("mesh."+name, text=label)
 
 
 class NGON_PT_brush(bpy.types.Panel):
+    bl_options = {'DEFAULT_CLOSED'}
     bl_label = "Sculpt Brushes"
     bl_parent_id = "NGON_PT_tools"
     bl_space_type = 'VIEW_3D'

@@ -62,14 +62,27 @@ class EdgeGrab:
         self.factor = self.distance = 0
         self.patch_status(context)
 
+    def patch_readout(self):
+        if self.grab_mode == 'SLIDE':
+            label = f"Slide {self.factor:+.1%}"
+            if self.adaptive:
+                label += "   Weld on confirm" if abs(self.factor) == 1 else "   Ctrl: snap"
+            return label + "   G: free move"
+        if self.lock == 'D':
+            value = f"Normal {self.distance:+.5g}"
+        elif self.lock:
+            value = f"Local {self.lock} {self.offset['XYZ'.index(self.lock)]:+.5g}"
+        else:
+            value = f"View {Vector(self.offset).length:.5g}"
+        if self.grab_mode == 'FREE':
+            return f"Free move   {value}   X/Y/Z: local   G: push/pull"
+        label = f"Push/pull   {value}"
+        if self.vertex and self.adaptive and not self.lock:
+            label += "   Weld on confirm" if self.weld else "   Ctrl: weld"
+        return label + "   X/Y/Z: local   D: normal   G: slide"
+
     def patch_status(self, context, error=""):
-        label = {'PUSH': f"Push/Pull ({self.lock or 'View'})   X/Y/Z: local   D: normal   G: slide", 'SLIDE': "Restricted slide   G: free move",
-                 'FREE': f"Free move ({self.lock or 'View'})   X/Y/Z: local   G: push/pull   Confirm to planarize"}[self.grab_mode]
-        if self.grab_mode == 'PUSH' and self.vertex and self.adaptive:
-            label += "   Weld on confirm" if self.weld else "   Ctrl: weld to neighbor"
-        if self.grab_mode == 'SLIDE' and self.adaptive:
-            label += "   Snapped: weld on confirm" if abs(self.factor) == 1 else "   Ctrl: snap to endpoint"
-        context.area.header_text_set((error or label) + "   " + gesture.HINT)
+        context.area.header_text_set((error or self.patch_readout()) + "   " + gesture.HINT)
 
     def reset_patch(self):
         for v, p in self.coords.items():

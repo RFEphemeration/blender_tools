@@ -55,6 +55,13 @@ from math import pi
 from mathutils import Matrix
 from types import SimpleNamespace as NS
 from ngon_low_poly.operators.projection import DragView, cursor_offset
+from ngon_low_poly.operators.edge_grab import EdgeGrab
+drag = NS(grab_mode='SLIDE', factor=-.25, adaptive=True)
+assert '-25.0%' in EdgeGrab.patch_readout(drag)
+drag.factor = 1
+assert 'Weld on confirm' in EdgeGrab.patch_readout(drag)
+drag.grab_mode, drag.lock, drag.offset = 'FREE', 'Y', (0,-.75,0)
+assert 'Local Y -0.75' in EdgeGrab.patch_readout(drag)
 bm,v = cube()
 obj = bpy.context.edit_object
 obj.rotation_euler.y = pi/2

@@ -24,6 +24,23 @@ ctx.space_data.show_region_ui = False
 assert not ui.enabled(ctx)
 
 bpy.ops.object.mode_set(mode='EDIT')
+assert 'DEFAULT_CLOSED' in addon.ui.panels.NGON_PT_brush.bl_options
+for adaptive in (True, False):
+    layouts = []
+    for width in (180, 340):
+        commands, rows = [], []
+        layout = NS(prop=lambda *args: None, label=lambda **kw: None,
+                    operator=lambda name, text: commands.append(name))
+        layout.column = lambda align: layout
+        layout.row = lambda align: rows.append(True) or layout
+        panel_context = NS(region=NS(width=width), preferences=NS(system=NS(ui_scale=1)),
+                           window_manager=NS(ngon_adaptive=adaptive))
+        addon.ui.panels.NGON_PT_tools.draw(NS(layout=layout), panel_context)
+        assert len(rows) == (2 if width == 340 else 0)
+        assert len(set(commands)) == len(commands) == 13
+        assert sum(name.endswith('_topology') for name in commands) == (5 if adaptive else 0)
+        layouts.append(commands)
+    assert layouts[0] == layouts[1]
 native = addon.ui.panels.NGON_PT_native
 assert native.is_registered and 'DEFAULT_CLOSED' in native.bl_options
 buttons = []
