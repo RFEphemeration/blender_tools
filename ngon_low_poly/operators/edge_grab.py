@@ -4,7 +4,7 @@ import bmesh
 from .projection import DragView, cursor_offset
 from mathutils import Vector
 from . import gesture
-from .common import check_mesh
+from .common import check_mesh, refresh_coordinates
 from ..geometry.constraints import warped
 from ..geometry.grab import bounded_free_offset, commit_grab, grab_selection, rails
 from ..geometry.topology import index_mesh
@@ -144,18 +144,17 @@ class EdgeGrab:
             v.co = p
         return False
 
-    def refresh_patch(self, context, replaced):
-        # Only coordinates change while dragging. Each incident face affects
-        # the normals of all its vertices, including stationary neighbors.
-        if len(self.patch_vertices) * 8 > len(self.bm.verts):
-            self.bm.normal_update()
-        else:
-            for face in self.patch_faces:
-                face.normal_update()
-            for vertex in self.patch_vertices:
-                vertex.normal_update()
-        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=replaced)
+    def refresh(self, context):
+        if not getattr(self, 'patch', False):
+            return super().refresh(context)
+        # Confirming a grab may relax neighbors outside the preview ring.
+        self.bm.normal_update()
+        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=self.adaptive)
         context.area.tag_redraw()
+
+    def refresh_patch(self, context, replaced):
+        refresh_coordinates(context, self.mesh, self.bm, self.patch_faces,
+                            self.patch_vertices, replaced=replaced)
 
     def patch_preview(self, context, snap=False):
         replaced = self.reset_patch()

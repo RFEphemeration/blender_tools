@@ -2,7 +2,7 @@
 from math import radians
 import bmesh
 from . import gesture
-from .common import MeshEdit, selected, check_mesh
+from .common import MeshEdit, selected, check_mesh, refresh_coordinates
 from ..geometry.constraints import affected_vertices, fit, warped, local_face_moves
 from ..geometry.limits import last_valid
 from ..geometry.topology import index_mesh, validate_patch
@@ -92,6 +92,7 @@ class PlaneDrag(MeshEdit):
         self.original = {v: v.co.copy() for v in affected_vertices(self.moving_vertices())}
         self.edges = {e for v in self.original for e in v.link_edges}
         self.normals = {f: f.normal.copy() for v in self.original for f in v.link_faces}
+        self.normal_vertices = {v for f in self.normals for v in f.verts}
 
     def status(self, context):
         if self.number_text:
@@ -110,9 +111,7 @@ class PlaneDrag(MeshEdit):
             f.normal_update()
 
     def refresh(self, context):
-        self.bm.normal_update()
-        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=False)
-        context.area.tag_redraw()
+        refresh_coordinates(context, self.mesh, self.bm, self.normals, self.normal_vertices)
 
     def try_amount(self, value):
         self.restore()

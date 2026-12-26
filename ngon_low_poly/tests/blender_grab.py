@@ -261,4 +261,23 @@ for vertex in (True, False):
         assert max((element.normal - n).length for element, n in normals.items()) < 1e-5
     assert all(v.co == start for v, start in tool.coords.items())
 print('Local edge and vertex preview normals passed')
+
+# Exercise the fixed plane drag on a small island of a large edit mesh.
+from ngon_low_poly.operators.face_rotate import FaceRotationDrag
+bmesh.ops.create_cube(bm, size=4)
+index_mesh(bm)
+panel = max(bm.faces, key=lambda f: f.calc_center_median().z)
+rotation = FaceRotationDrag()
+rotation.bm, rotation.mesh, rotation.face = bm, tool.mesh, panel
+rotation.use_center, rotation.axis, rotation.axis_name = True, (1,0,0), 'X'
+rotation.capture_geometry()
+for angle in (.2, -.3, 0):
+    rotation.angle = angle
+    rotation.preview(ctx)
+    normals = {element: element.normal.copy() for element in (*bm.verts, *bm.faces)}
+    bm.normal_update()
+    assert max((element.normal - n).length for element, n in normals.items()) < 1e-5
+rotation.cancel(ctx)
+assert all(v.co == start for v, start in rotation.original.items())
+print('Local plane preview normals passed')
 addon.unregister()

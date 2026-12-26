@@ -221,6 +221,21 @@ class RegionEdit(ImmediateEdit):
         return ImmediateEdit.execute(self, context)
 
 
+def refresh_coordinates(context, mesh, bm, faces, vertices, *, replaced=False):
+    """Refresh a coordinate-only edit, including normals of stationary neighbors."""
+    # The native full pass is cheaper than many individual Python calls
+    # once the affected patch represents a substantial part of the mesh.
+    if len(vertices) * 8 > len(bm.verts):
+        bm.normal_update()
+    else:
+        for face in faces:
+            face.normal_update()
+        for vertex in vertices:
+            vertex.normal_update()
+    bmesh.update_edit_mesh(mesh, loop_triangles=True, destructive=replaced)
+    context.area.tag_redraw()
+
+
 def check_mesh(mesh, bm):
     if mesh.shape_keys:
         raise ValueError("Shape keys are unsupported")
