@@ -22,7 +22,7 @@ def register():
     from .operators.vertex_slide import VertexSlide
     from .operators.vertex_grab import VertexMove, VertexMoveTopology
     from .operators.vertex_rip_merge import VertexRipMerge
-    from .operators.simplify import Simplify
+    from .operators.simplify import Simplify, CleanPlanes
     from .operators.brush import BrushSettings, PlanarBrush
     from .ui.menus import NGON_MT_tools, menu
     from .ui.panels import NGON_PT_tools, NGON_PT_native, NGON_PT_brush
@@ -33,7 +33,7 @@ def register():
                EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, TransferNormal, MakePlanar,
                DissolveVertex, DissolveEdge, SlideCut, VertexSlide,
                VertexMove, VertexMoveTopology,
-               VertexRipMerge, Simplify, BrushSettings, PlanarBrush, NGON_MT_tools, NGON_PT_tools,
+               VertexRipMerge, Simplify, CleanPlanes, BrushSettings, PlanarBrush, NGON_MT_tools, NGON_PT_tools,
                NGON_PT_brush, NGON_PT_native,
                shortcuts.PlanarShortcut)
     for cls in classes:

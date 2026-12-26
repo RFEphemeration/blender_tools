@@ -1,14 +1,34 @@
 """Additional edge grab modes. Each mode starts from the untouched selection."""
+from functools import lru_cache
 import bpy
 import bmesh
 from .projection import DragView, cursor_offset
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from . import gesture
 from .common import check_mesh, refresh_coordinates
 from ..geometry.constraints import warped
-from ..geometry.grab import bounded_free_offset, commit_grab, grab_selection, rails
+from ..geometry.grab import bounded_free_offset, commit_grab, grab_selection, rails, slide_endpoint, slide_position
 from ..geometry.topology import index_mesh
 from ..geometry.transfer import replace_mesh
+
+
+@lru_cache(maxsize=256)
+def plane_items(indices):
+    # Keep strings alive for Blender. Indices refer to the pre-edit mesh.
+    return [('NONE', "Off", "", 0)] + [
+        (f"F{i}", f"Face {i}", "", int(i)+1) for i in indices.split()]
+
+
+def plane_options(op, context):
+    return plane_items(op.plane_ids)
+
+
+def plane_axes(normal):
+    """U follows projected local X (Y near the X pole), V completes the frame."""
+    ref = Vector((1,0,0) if abs(normal.x) < .999 else (0,1,0))
+    v = normal.cross(ref).normalized()
+    return v.cross(normal).normalized(), v
 
 
 class EdgeGrab:
@@ -17,6 +37,13 @@ class EdgeGrab:
         ('PUSH', "Push/Pull", ""), ('SLIDE', "Slide", ""), ('FREE', "Free", "")])
     offset: bpy.props.FloatVectorProperty(name="Free Offset", subtype='TRANSLATION', options={'SKIP_SAVE'})
     factor: bpy.props.FloatProperty(name="Slide Factor", min=-1, max=1, options={'SKIP_SAVE'})
+
+    plane_ids: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    plane_face: bpy.props.EnumProperty(name="Face Plane (Alt)", items=plane_options,
+                                       options={'SKIP_SAVE'})
+    plane_u: bpy.props.FloatProperty(name="Offset U", subtype='DISTANCE', options={'SKIP_SAVE'})
+    plane_v: bpy.props.FloatProperty(name="Offset V", subtype='DISTANCE', options={'SKIP_SAVE'})
+    extend: bpy.props.BoolProperty(name="Extend Rails", options={'SKIP_SAVE'})
 
     def draw(self, context):
         layout = self.layout
@@ -28,7 +55,16 @@ class EdgeGrab:
             layout.prop(self, "factor")
             if self.vertex:
                 layout.prop(self, "offset", text="Slide Toward")
+            else:
+                layout.prop(self, "extend")
             return
+        # Blender rebuilds the redo panel from registered operator properties.
+        if getattr(self, 'plane_ids', ''):
+            layout.prop(self, "plane_face")
+            if self.plane_face != 'NONE':
+                layout.prop(self, "plane_u")
+                layout.prop(self, "plane_v")
+                return
         if not self.vertex:
             single = getattr(self, 'single_edge', None)
             if single is None:
@@ -77,6 +113,14 @@ class EdgeGrab:
     def start_patch(self, context, event, mode):
         index_mesh(self.bm)
         self.number_text = ""
+        self.alt = False
+        self.plane_face = 'NONE'
+        self.plane_ids = ''
+        self.extend = False
+        self.rail_side = None
+        self.rail = None
+        self.planes = []
+        self.plane_index = 0
         self.free_origin = Vector()
         self.patch = True
         self.patch_error = ""
@@ -84,12 +128,52 @@ class EdgeGrab:
         self.weld = False
         self.limit_snapshot = None
         self.capture_patch()
+        if mode == 'PUSH':
+            common = set.intersection(*(set(v.link_faces) for v in self.coords))
+            if common:
+                self.capture_planes(context, common, sum(self.coords.values(), Vector()) / len(self.coords))
         self.last_mouse = Vector((event.mouse_x, event.mouse_y))
         self.delta = Vector((0, 0))
         self.lock = 'D' if mode == 'PUSH' and not self.adaptive else None
         self.offset = (0, 0, 0)
         self.factor = self.distance = 0
         self.patch_status(context)
+
+    def capture_planes(self, context, common, center):
+        # Favor the active panel, otherwise start with the most
+        # face-on incident plane. Freeze normals before any previews.
+        view = DragView(context) if getattr(context, 'region_data', None) or hasattr(context.area, 'regions') else None
+        depth = view.matrix.inverted_safe().col[2] if view else Vector((0,0,1,0))
+        ray = (depth.xyz - center * depth.w).normalized()
+        def priority(f):
+            facing = abs(f.normal.dot(ray))
+            return (facing < .001, f != self.bm.faces.active, -facing, f.index)
+        faces = sorted(common, key=priority)
+        self.plane_ids = ' '.join(str(f.index) for f in faces)
+        self.plane_face = 'NONE'
+        self.alt = False
+        self.planes = [(f.index, f.normal.copy()) for f in faces]
+        # The moving corner follows the pointer. Pick against the original
+        # patch so it cannot drag the face boundaries along with it.
+        ids = dict.fromkeys(v for f in faces for v in f.verts)
+        ids = {v: i for i, v in enumerate(ids)}
+        self.plane_tree = BVHTree.FromPolygons(
+            [v.co for v in ids], [[ids[v] for v in f.verts] for f in faces])
+
+    def pick_plane(self, context, event):
+        self.alt = event.value == 'PRESS'
+        if self.alt:
+            mouse = Vector((event.mouse_x, event.mouse_y))
+            hit = DragView(context).pick_plane(self.plane_tree, mouse)
+            self.plane_index = hit if hit is not None else 0
+            self.plane_face = f"F{self.planes[self.plane_index][0]}"
+        else:
+            self.plane_face = 'NONE'
+
+    def store_plane_offset(self, offset):
+        u, v = plane_axes(self.planes[self.plane_index][1])
+        self.plane_u, self.plane_v = u.dot(offset), v.dot(offset)
+        return u*self.plane_u + v*self.plane_v
 
     def capture_patch(self):
         self.edges_selected = {e for e in self.bm.edges if e.select}
@@ -105,9 +189,15 @@ class EdgeGrab:
     def patch_readout(self):
         if self.grab_mode == 'SLIDE':
             label = f"Slide {self.factor:+.1%}"
-            if self.adaptive:
-                label += "   Weld on confirm" if abs(self.factor) == 1 else "   Ctrl: snap"
+            if getattr(self, 'extend', False):
+                label += "   Extending"
+            elif self.adaptive:
+                endpoint = slide_endpoint(getattr(self, "vertex", False), self.factor)
+                label += "   Weld on confirm" if endpoint else "   Ctrl: snap"
+            label += "   Alt: extend"
             return label + "   G: free move"
+        if getattr(self, "alt", False) and self.planes:
+            return f"Face {self.planes[self.plane_index][0]}   Release Alt to pick another face"
         if self.lock == 'D':
             value = f"Normal {self.distance:+.5g}"
         elif self.lock:
@@ -119,6 +209,8 @@ class EdgeGrab:
         label = f"Push/pull   {value}"
         if self.vertex and self.adaptive and not self.lock:
             label += "   Weld on confirm" if self.weld else "   Ctrl: weld"
+        if self.planes:
+            label += "   Alt: face under cursor"
         return label + "   X/Y/Z: local   D: normal   G: slide"
 
     def patch_status(self, context):
@@ -172,11 +264,21 @@ class EdgeGrab:
 
     def place_patch(self, context, snap, value):
         if self.grab_mode == 'SLIDE' and value is not None:
-            if abs(value) > 1 or (self.vertex and value < 0):
-                raise ValueError("Use 0 to 1" if self.vertex else "Use -1 to 1")
-            if abs(value) == 1 and not self.adaptive:
+            if value > 1 or value < (-100 if self.vertex else -1):
+                raise ValueError("Use -100 to 1" if self.vertex else "Use -1 to 1")
+            if slide_endpoint(self.vertex, value) and not self.adaptive:
                 raise ValueError("Enable topology changes to weld at 1")
-        if self.grab_mode == 'FREE' or (self.grab_mode == 'PUSH' and self.lock != 'D'):
+        if self.alt and self.planes:
+            center = sum(self.coords.values(), Vector()) / len(self.coords)
+            normal = self.planes[self.plane_index][1]
+            offset = DragView(context).plane_offset(center, self.delta, normal)
+            if value and not offset.length_squared:
+                raise ValueError("Drag to set the direction")
+            self.offset = self.store_plane_offset(offset if value is None else offset.normalized() * value)
+            self.distance = 0
+            for v in self.coords:
+                v.co += Vector(self.offset)
+        elif self.grab_mode == 'FREE' or (self.grab_mode == 'PUSH' and self.lock != 'D'):
             center = sum(self.coords.values(), Vector()) / len(self.coords)
             base = self.free_origin.copy()
             if self.lock:
@@ -205,20 +307,32 @@ class EdgeGrab:
             v, = self.coords
             if value is not None and not self.delta.length_squared:
                 raise ValueError("Point toward a slide edge")
-            other, factor = DragView(context).slide(v, self.delta, snap and self.adaptive)
+            other, factor = DragView(context).slide(
+                v, self.delta, snap and self.adaptive, extend=self.alt,
+                rail=self.rail if self.alt else None)
+            self.rail = other if self.delta.length_squared or self.alt and self.rail else None
             self.factor = factor if value is None else value
             self.offset = other.co - v.co
-            v.co = v.co.lerp(other.co, self.factor)
+            v.co = slide_position(v.co, other.co, self.factor)
         elif self.grab_mode == 'SLIDE':
             self.factor = max(-.9999, min(.9999, self.delta.x/gesture.SLIDE_PIXELS))
             if value is not None:
                 self.factor = value
             elif snap and self.adaptive and abs(self.delta.x) >= gesture.SLIDE_PIXELS - gesture.SNAP_PIXELS:
                 self.factor = 1 if self.delta.x > 0 else -1
+            self.extend = False
             if self.factor:
+                if self.alt and value is None:
+                    if self.rail_side is None:
+                        self.rail_side = self.factor < 0
+                    self.extend = self.rail_side != (self.factor > 0)
+                    if self.extend:
+                        amount = min(1., abs(self.delta.x/gesture.SLIDE_PIXELS))
+                        self.factor = amount if self.rail_side else -amount
+                along = -abs(self.factor) if self.extend else abs(self.factor)
                 try:
                     for v, w in rails(self.edges_selected, self.factor > 0).items():
-                        v.co = v.co.lerp(w.co, abs(self.factor))
+                        v.co = slide_position(v.co, w.co, along)
                 except ValueError as exc:
                     self.patch_error = str(exc) + "   G: free move"
         else:
@@ -237,7 +351,7 @@ class EdgeGrab:
         self.limit_snapshot = self.bm.copy()
         try:
             planar = commit_grab(self.bm, 'FREE', offset, 0, True,
-                                 vertex=self.vertex, weld=False)
+                                 vertex=self.vertex, weld=False, minimum=self.minimum_width())
         except (ValueError, RuntimeError):
             self.reset_patch()
             return False
@@ -251,15 +365,35 @@ class EdgeGrab:
         self.patch_status(context)
         return True
 
+    def minimum_width(self):
+        return getattr(bpy.context.window_manager, 'ngon_min_width', 0.) if self.adaptive else 0.
+
     def apply_edit(self, bm):
         mode = getattr(self, 'grab_mode', 'PUSH')
+        constrained = mode == 'PUSH' and getattr(self, 'plane_face', 'NONE') != 'NONE'
+        if constrained:
+            index = int(self.plane_face[1:])
+            _, vertices, faces = grab_selection(bm, self.vertex)
+            face = next((f for f in faces if f.index == index and vertices.issubset(f.verts)), None)
+            if face is None:
+                raise ValueError("Choose a face containing the selection")
+            face.normal_update()
+            u, v = plane_axes(face.normal)
+            self.offset = u*self.plane_u + v*self.plane_v
+            self.distance = 0
+            self.weld = False
         if mode == 'PUSH' and not self.vertex:
             edges = [e for e in bm.edges if e.select]
             if len(edges) == 1 and edges[0].is_manifold:
+                if constrained:
+                    self.direction = 'VIEW'
+                    self.distance = Vector(self.offset).length
                 return super().apply_edit(bm)
         amount = self.factor if mode == 'SLIDE' else self.distance
         if not commit_grab(bm, mode, self.offset, amount, self.adaptive,
-                           vertex=self.vertex, weld=getattr(self, 'weld', False)):
+                           vertex=self.vertex, weld=getattr(self, 'weld', False),
+                           minimum=self.minimum_width(),
+                           extend=mode == 'SLIDE' and not self.vertex and getattr(self, 'extend', False)):
             label = "Slide" if mode == 'SLIDE' else "Free move"
             _, _, faces = grab_selection(bm, self.vertex)
             count = sum(warped(f) for f in faces)
@@ -286,10 +420,23 @@ class EdgeGrab:
             self.start_patch(context, event, mode)
             return {'RUNNING_MODAL'}
         if not self.patch:
-            return super().modal(context, event)
+            result = super().modal(context, event)
+            if result == {'FINISHED'} and getattr(self, 'alt', False):
+                # Record the accepted distance after clamping or numeric entry.
+                self.store_plane_offset(self.move_axis() * self.distance)
+            return result
         if event.type in gesture.CANCEL:
             self.cancel(context)
             return {'CANCELLED'}
+        if self.planes or self.grab_mode == 'SLIDE':
+            if event.type in {'LEFT_ALT', 'RIGHT_ALT'}:
+                if self.planes:
+                    self.pick_plane(context, event)
+                else:
+                    self.alt = event.value == 'PRESS'
+                    self.rail_side = self.factor > 0 if self.alt and self.factor else None
+                self.patch_preview(context, gesture.snap_held(event))
+                return {'RUNNING_MODAL'}
         text = gesture.edit_number(self.number_text, event)
         if text is not None:
             self.number_text = text
@@ -301,7 +448,7 @@ class EdgeGrab:
                     and self.last_mouse == Vector((event.mouse_x, event.mouse_y))):
                 return {'RUNNING_MODAL'}
             gesture.track_mouse(self, event)
-            if self.number_text and (self.lock or self.grab_mode == 'SLIDE' and not self.vertex):
+            if self.number_text and (self.lock and not self.alt or self.grab_mode == 'SLIDE' and not self.vertex):
                 return {'RUNNING_MODAL'}
             self.patch_preview(context, gesture.snap_held(event))
         elif (self.adaptive and (self.grab_mode == 'SLIDE' or self.vertex and self.grab_mode == 'PUSH')
@@ -323,7 +470,7 @@ class EdgeGrab:
                 if all(v.co == p for v, p in self.coords.items()):
                     self.cancel(context)
                     return {'CANCELLED'}
-                snapped = self.weld or abs(self.factor) == 1
+                snapped = self.weld or slide_endpoint(self.vertex, self.factor)
                 self.reset_patch()
                 try:
                     self.apply_edit(self.bm)

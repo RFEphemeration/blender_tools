@@ -76,6 +76,12 @@ def resolve_rim(faces, planes, target, groups, points, loops, secondary=None):
 
 def compact(points, loops, collapsed):
     """Coalesce neighboring loop entries and drop faces reduced to lines."""
+    # When a triangular facet vanishes, its opposite corner can turn
+    # into a redundant subdivision on the surviving two panels.
+    candidates = set()
+    for ring in loops.values():
+        if len(ring) == 3 and len({collapsed.get(i, i) for i in ring}) < 3:
+            candidates.update(set(ring) - collapsed.keys() - set(collapsed.values()))
     keep = [i for i in range(len(points)) if i not in collapsed]
     ids = {old: new for new, old in enumerate(keep)}
     for key, ring in list(loops.items()):
@@ -88,6 +94,30 @@ def compact(points, loops, collapsed):
         else:
             loops[key] = result
     points[:] = [points[i] for i in keep]
+    removed = set()
+    for old in sorted(candidates):
+        i = ids[old]
+        panels = [ring for ring in loops.values() if i in ring]
+        if len(panels) != 2 or min(map(len, panels)) < 4:
+            continue
+        pairs = [(r[r.index(i)-1], r[(r.index(i)+1) % len(r)]) for r in panels]
+        a, b = pairs[0]
+        if pairs[1] != (b, a) or any(a in r and b in r and
+                (r[r.index(a)-1] == b or r[r.index(b)-1] == a) for r in loops.values()):
+            continue
+        ab = Vector(points[b]) - Vector(points[a])
+        ap = Vector(points[i]) - Vector(points[a])
+        if 0 < ap.dot(ab) < ab.length_squared and ab.cross(ap).length <= CONTACT * ab.length:
+            # Compact once and reconsider the remaining candidates using
+            # their original slots, without collapsing unrelated detail.
+            for ring in panels:
+                ring.remove(i)
+            removed.add(i)
+    if removed:
+        remap = {i: j for j, i in enumerate(k for k in range(len(points)) if k not in removed)}
+        points[:] = [points[i] for i in remap]
+        for key, ring in loops.items():
+            loops[key] = [remap[i] for i in ring]
 
 
 def short_neighbors(active, moves, limit):

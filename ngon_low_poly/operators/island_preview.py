@@ -2,13 +2,14 @@
 from functools import cached_property
 from math import dist
 import bmesh
+import bpy
 from mathutils.kdtree import KDTree
 from . import gesture
 from ..geometry.topology import activate_face
 from ..geometry.contacts import SlideContacts
 from ..geometry.local_patch import LocalPatch
 from ..geometry.patch import CornerLayout
-from ..geometry.limits import PLANAR
+from ..geometry.limits import PLANAR, check_width, panel_width
 from ..geometry.solid import supports_island
 from ..geometry.replacement import discard, source_index, supported_replacement
 from ..geometry.constraints import plane, warped
@@ -180,12 +181,29 @@ class TransformSession(IslandSession):
 
     def __init__(self, bm, active):
         super().__init__(bm, active)
+        self.minimum = getattr(bpy.context.window_manager, "ngon_min_width", 0.)
+        self.widths = [panel_width(f) for f in self.faces] if self.minimum else []
         # Only use whole-solid clipping when every plane supports the
         # entire island and each facet has a single source polygon.
         self.convex = (
             self.closed and all(e.calc_face_angle() > 1e-5 for e in self.edges)
             and supports_island(self.supports, self.verts, PLANAR)
         )
+
+    def check_widths(self, faces, keys):
+        if self.minimum:
+            for key in keys:
+                previous = self.widths[key] if isinstance(key, int) and key >= 0 else None
+                check_width(faces[key], self.minimum, previous)
+
+    def stage(self, candidate):
+        verts, faces = super().stage(candidate)
+        try:
+            self.check_widths(faces, faces)
+        except ValueError:
+            self.delete(verts)
+            raise
+        return verts, faces
 
     @cached_property
     def original(self):

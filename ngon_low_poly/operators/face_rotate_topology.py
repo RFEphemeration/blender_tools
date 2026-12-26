@@ -68,6 +68,7 @@ class RotationSession(TransformSession):
                 validate_patch(edges, (faces[i] for i in indices), {})
             else:
                 candidate.validate_surface(verts, faces, self.closed)
+            self.check_widths(faces, indices)
         except Exception:
             if reuse:
                 for i, co in zip(ring, previous):

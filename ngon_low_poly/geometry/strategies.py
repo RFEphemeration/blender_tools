@@ -3,6 +3,7 @@ from mathutils import Vector
 from .contacts import short_neighbors
 from .constraints import local_face_moves, warped
 from .patch import CornerFanError
+from .limits import NarrowPanel
 from .topology import activate_face, commit, merge_region
 
 
@@ -17,7 +18,12 @@ def solve_face(session, target, distance):
         # ambiguous fan of triangles around the same selected corner.
         twisted = any(f in session.warped for v in active.verts for f in v.link_faces)
         crowded = any(len(v.link_faces) > 3 for v in active.verts)
-        if session.solid or not (twisted or crowded or isinstance(exc, CornerFanError)):
+        # A fixed-support solution can leave a tiny shelf. For rotations
+        # also try moving just the rim and repartitioning its neighbors.
+        narrow = distance is None and (isinstance(exc, NarrowPanel) or
+                                       (getattr(session, "minimum", 0) and not session.solid
+                                        and any(e.is_manifold and not e.is_convex for e in active.edges)))
+        if not narrow and (session.solid or not (twisted or crowded or isinstance(exc, CornerFanError))):
             raise
         for vertex in active.verts:
             if len(vertex.link_faces) == 4 and all(e.is_manifold for e in vertex.link_edges):

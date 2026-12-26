@@ -87,6 +87,9 @@ def register():
     bpy.types.WindowManager.ngon_adaptive = bpy.props.BoolProperty(
         name="Allow Topology Changes", default=True,
         description="Allow Grab, Rotate, Merge and Edge Dissolve to change neighboring topology")
+    bpy.types.WindowManager.ngon_min_width = bpy.props.FloatProperty(
+        name="Min Face Width", subtype='DISTANCE', min=0, default=0, precision=4,
+        description="Avoid new narrow faces during adaptive transforms, in local units (zero disables)")
     config = bpy.context.window_manager.keyconfigs.addon
     if config:
         km = config.keymaps.new(name='Mesh', space_type='EMPTY')
@@ -101,4 +104,5 @@ def unregister():
     while bindings:
         km, item = bindings.pop()
         km.keymap_items.remove(item)
+    del bpy.types.WindowManager.ngon_min_width
     del bpy.types.WindowManager.ngon_adaptive

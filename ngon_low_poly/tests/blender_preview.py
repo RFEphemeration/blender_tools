@@ -14,7 +14,7 @@ from ngon_low_poly.geometry.topology import index_mesh
 addon.register()
 ops = bpy.ops.mesh
 area = NS(type='VIEW_3D', header_text_set=lambda text: None, tag_redraw=lambda: None)
-wm = NS(ngon_adaptive=True, invoke_props_dialog=lambda op, width=300: {'RUNNING_MODAL'},
+wm = NS(ngon_adaptive=True, invoke_props_dialog=lambda op, width=300, **kw: {'RUNNING_MODAL'},
         modal_handler_add=lambda op: None)
 start = NS(ctrl=False, mouse_x=0)
 for cls in addon.classes:
@@ -63,6 +63,9 @@ for cls in addon.classes:
         index_mesh(bm)
         return ([(tuple(v.co),v.select) for v in bm.verts],
                 [tuple(v.index for v in f.verts) for f in bm.faces],getattr(bm.faces.active,'index',None))
+    if name == 'mesh.ngon_simplify':
+        bpy.context.tool_settings.mesh_select_mode = (True, True, True)
+    modes = bm.select_mode
     before = state()
     if name in {'mesh.ngon_merge', 'mesh.ngon_transfer_normal', 'mesh.ngon_make_planar',
                 'mesh.ngon_dissolve_edge', 'mesh.ngon_dissolve_vertex'}:
@@ -83,14 +86,22 @@ for cls in addon.classes:
             if hasattr(tool,'mode'):
                 tool.mode = 'ACTIVE'
             assert tool.check(ctx)
+        if name == 'mesh.ngon_simplify':
+            assert tool.execute(ctx) == {'RUNNING_MODAL'}
+            for key in ('MIDDLEMOUSE', 'WHEELUPMOUSE'):
+                assert tool.modal(ctx, NS(type=key)) == {'PASS_THROUGH'}
+            assert bm.select_mode == modes
         assert tool.preview_valid, (name,tool.preview_error)
         after = state()
         assert after != before, name
         if confirm:
-            assert tool.execute(ctx) == {'FINISHED'} and state() == after
+            result = (tool.modal(ctx, NS(type='RET', value='PRESS'))
+                      if name == 'mesh.ngon_simplify' else tool.execute(ctx))
+            assert result == {'FINISHED'} and state() == after
         else:
             tool.cancel(ctx)
             assert state() == before, name
+        assert bm.select_mode == modes
     if name == 'mesh.vertex_rip_merge_keep_normals':
         ops.select_all(action='DESELECT')
         pair = sorted(bm.verts, key=lambda v: -v.co.z)[:2]

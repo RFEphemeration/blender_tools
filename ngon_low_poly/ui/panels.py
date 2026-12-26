@@ -16,6 +16,8 @@ class NGON_PT_tools(bpy.types.Panel):
         layout = self.layout
         layout.operator_context = 'INVOKE_DEFAULT'
         layout.prop(context.window_manager, "ngon_adaptive")
+        if context.window_manager.ngon_adaptive:
+            layout.prop(context.window_manager, "ngon_min_width")
         suffix = "_topology" if context.window_manager.ngon_adaptive else ""
         for title, commands in (
             ("Face", [("ngon_translate"+suffix, "Translate   G"), ("ngon_rotate"+suffix, "Rotate   R"),
@@ -25,7 +27,8 @@ class NGON_PT_tools(bpy.types.Panel):
                       ("ngon_dissolve_edge", "Dissolve   Ctrl X")]),
             ("Vertex", [("ngon_move_vertex"+suffix, "Move   G"), ("vertex_rip_merge_keep_normals", "Rip / Merge   V / M"),
                         ("ngon_dissolve_vertex", "Dissolve   Ctrl X")]),
-            ("Mesh", [("ngon_slide_cut", "Cut and Slide   Ctrl B"), ("ngon_simplify", "Simplify")]),
+            ("Mesh", [("ngon_slide_cut", "Cut and Slide   Ctrl B"), ("ngon_simplify", "Simplify"),
+                      ("ngon_clean_planes", "Merge by Normal Angle")]),
         ):
             layout.label(text=title)
             col = layout.column(align=True)

@@ -285,6 +285,25 @@ for height in (0, .025):
     assert ops.ngon_simplify(faces=1, merge_angle=.05) == {'FINISHED'}
     assert len(bm.faces) == 1 and len(bm.verts) == 4
 
+# Cleanup filters by angle and protects seams even without a count target.
+bm = setup([(-1,0,0),(0,-1,0),(1,0,0),(0,1,.025)], [(0,1,2),(0,2,3)])
+crease = bm.edges.get([bm.verts[0],bm.verts[2]])
+crease.seam = True
+assert ops.ngon_clean_planes(angle=.05) == {'FINISHED'} and len(bm.faces) == 2
+crease.seam = False
+assert ops.ngon_clean_planes(angle=.001) == {'FINISHED'} and len(bm.faces) == 2
+ops.select_all(action='DESELECT')
+assert ops.ngon_clean_planes(angle=.05,selected_only=True) == {'FINISHED'} and len(bm.faces) == 2
+assert ops.ngon_clean_planes(angle=.05) == {'FINISHED'} and len(bm.faces) == 1
+assert len(bm.verts) == 4
+
+# A vanishing triangle exposes a redundant straight vertex on two panels.
+from ngon_low_poly.geometry.contacts import compact
+points = [(0,0,0),(0,0,0),(1,0,0),(2,0,0),(0,1,0),(0,0,1)]
+loops = {0:[0,1,2], 1:[0,2,3,4], 2:[1,5,3,2]}
+compact(points, loops, {1:0})
+assert len(points) == 4 and loops == {1:[0,1,2], 2:[0,3,1]}
+
 # Sliding the base of a U past its bridge yields two independent caps.
 outline = [(0,0),(3,0),(3,3),(2,3),(2,1),(1,1),(1,3),(0,3)]
 points = [(x,y,z) for z in (-1,1) for x,y in outline]

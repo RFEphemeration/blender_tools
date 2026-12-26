@@ -3,7 +3,7 @@ from math import isfinite
 import bmesh
 from mathutils import Vector
 from .constraints import warped
-from .limits import CONTACT, last_valid
+from .limits import CONTACT, last_valid, panel_width, check_width
 from .panels import checked_tessellation, split_bent_panels, tessellate
 from .relax import relax_planes
 from .topology import commit, index_mesh, validate_edit
@@ -81,15 +81,24 @@ def grab_selection(bm, vertex):
     return edges, verts, faces
 
 
-def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False, weld=False):
+def slide_position(start, end, factor):
+    return start.lerp(end, factor) if factor >= 0 else start + (end-start) * factor
+
+
+def slide_endpoint(vertex, amount):
+    return amount == 1 or (not vertex and amount == -1)
+
+
+def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False, weld=False, extend=False):
     edges, verts, faces = grab_selection(bm, vertex)
-    split = adaptive and (mode == 'PUSH' or repair == 'split')
-    if split:
+    split = adaptive and repair == 'split'
+    bounded_fit = adaptive and mode == 'PUSH' and not split
+    if split or bounded_fit:
         original = {v: v.co.copy() for f in faces for v in f.verts}
     # A welded endpoint changes the rings themselves. For other slides
     # retain source diagonals so a new tessellation cannot hide a fold.
-    source = (tessellate(bm, faces) if repair == 'split' and
-              not (mode == 'SLIDE' and abs(amount) == 1) else None)
+    source = (tessellate(bm, faces) if split and mode != 'PUSH' and
+              not (mode == 'SLIDE' and not extend and slide_endpoint(vertex, amount)) else None)
     twisted = {f for f in source or () if warped(f)}
     destinations = None
     if mode == 'SLIDE':
@@ -103,9 +112,9 @@ def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False
             destinations = {v: w}
         else:
             destinations = rails(edges, amount >= 0)
-        if abs(amount) < 1:
+        if extend or not slide_endpoint(vertex, amount):
             for v, w in destinations.items():
-                v.co = v.co.lerp(w.co, abs(amount))
+                v.co = slide_position(v.co, w.co, amount if vertex else (-abs(amount) if extend else abs(amount)))
             destinations = None
         elif not adaptive:
             raise ValueError("Enable topology changes to weld at a slide endpoint")
@@ -141,28 +150,50 @@ def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False
             panels = tessellate(bm, bent)
         split_bent_panels(bm, panels, verts, original, keep_warped=twisted)
     elif bent:
-        relax_planes(bm, [f.index for f in faces], True, pinned=verts)
+        if bounded_fit:
+            # Keep panels that are already planar (including Alt's plane)
+            # stationary. Avoid turning a small grab into a large refit.
+            pins = verts.union(v for f in faces if f not in bent for v in f.verts)
+            relax_planes(bm, [f.index for f in bent], True, pinned=pins)
+            budget = max((v.co-original[v]).length for v in verts) * .5
+            if any((v.co-p).length > budget for v, p in original.items() if v not in verts):
+                raise ValueError("Neighbor fit would exceed half the grab distance")
+        else:
+            relax_planes(bm, [f.index for f in faces], True, pinned=verts)
 
 
-def commit_grab(bm, mode, offset, amount, adaptive, *, vertex, weld):
+def commit_grab(bm, mode, offset, amount, adaptive, *, vertex, weld, minimum=0., extend=False):
     """Prefer an intact planar fit, then local splits, then warn on residual warp."""
     def apply(mesh, repair):
+        if minimum:
+            _, _, source = grab_selection(mesh, vertex)
+            widths = {f: panel_width(f) for f in source}
         patch_move(mesh, mode, offset, amount, adaptive, repair=repair,
-                   vertex=vertex, weld=weld)
+                   vertex=vertex, weld=weld, extend=extend)
+        if minimum:
+            mesh.normal_update()
+            _, _, result = grab_selection(mesh, vertex)
+            for face in result | {f for f in source if f.is_valid} | {f for f in mesh.faces if f.index < 0}:
+                check_width(face, minimum, widths.get(face))
 
     try:
+        # A normal extrusion or an explicit weld retains its original
+        # local split behavior. View and axis grabs can fit nearby corners.
+        if mode == 'PUSH' and adaptive and (weld or not Vector(offset).length_squared):
+            commit(bm, lambda mesh: apply(mesh, "split"))
+            return True
         commit(bm, lambda mesh: apply(mesh, "fit"))
         return True
     except ValueError:
-        if mode == 'PUSH':
+        if mode == 'PUSH' and (not adaptive or weld or not Vector(offset).length_squared):
             raise
     if adaptive:
         try:
             commit(bm, lambda mesh: apply(mesh, "split"),
-                   allow_existing_warp=not (mode == 'SLIDE' and abs(amount) == 1))
+                   allow_existing_warp=mode != 'PUSH' and not (mode == 'SLIDE' and not extend and slide_endpoint(vertex, amount)))
             return True
         except ValueError:
-            if mode == 'SLIDE' and abs(amount) == 1:
+            if mode == 'PUSH' or mode == 'SLIDE' and not extend and slide_endpoint(vertex, amount):
                 raise
     commit(bm, lambda mesh: apply(mesh, "keep"), planar_indices=set())
     return False

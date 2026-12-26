@@ -50,6 +50,9 @@ class MeshEdit:
             context.window_manager.modal_handler_add(self)
             return {'RUNNING_MODAL'}
         self.update_preview(context)
+        return self.preview_dialog(context)
+
+    def preview_dialog(self, context):
         return context.window_manager.invoke_props_dialog(self, width=360)
 
     def preview_trial(self):

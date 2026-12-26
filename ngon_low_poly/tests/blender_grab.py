@@ -60,17 +60,19 @@ from ngon_low_poly.operators.face_rotate import RotationDrag
 
 def fields(draw, **properties):
     keys = []
-    layout = NS(prop=lambda op, name, **kw: keys.append(name))
+    layout = NS(prop=lambda op, name, **kw: keys.append(name), label=lambda text: keys.append(text))
     draw(NS(layout=layout, **properties), None)
     return keys
 
-assert fields(EdgeGrab.draw, grab_mode='SLIDE', vertex=False) == ['grab_mode', 'factor']
+assert fields(EdgeGrab.draw, grab_mode='SLIDE', vertex=False) == ['grab_mode', 'factor', 'extend']
 assert fields(EdgeGrab.draw, grab_mode='SLIDE', vertex=True) == ['grab_mode', 'factor', 'offset']
 assert fields(EdgeGrab.draw, grab_mode='FREE') == ['grab_mode', 'offset']
 assert fields(EdgeGrab.draw, grab_mode='PUSH', vertex=False, single_edge=True,
               direction='X') == ['grab_mode', 'direction', 'distance', 'parallel']
 assert fields(EdgeGrab.draw, grab_mode='PUSH', vertex=True, adaptive=True,
               offset=(.1,0,0)) == ['grab_mode', 'offset', 'weld']
+assert fields(EdgeGrab.draw, grab_mode='PUSH', vertex=True, plane_ids='0 1', plane_face='F0') == [
+    'grab_mode', 'plane_face', 'plane_u', 'plane_v']
 assert 'pivot' not in fields(RotationDrag.draw, use_center=True)
 assert 'pivot' in fields(RotationDrag.draw, use_center=False)
 drag = NS(grab_mode='SLIDE', factor=-.25, adaptive=True)
@@ -237,6 +239,33 @@ assert grab.patch_error and grab.modal(ctx, NS(type='RET', value='PRESS')) == {'
 assert grab.modal(ctx, NS(type='ESC')) == {'CANCELLED'}
 assert all(point.co == start for point, start in grab.coords.items())
 print('Typed edge factor and endpoint guard passed')
+
+# Choose a side, hold Alt and cross the origin. Releasing Alt restores
+# the other side. A full extension must never weld either endpoint.
+from ngon_low_poly.geometry.grab import rails
+for sign in (-1, 1):
+    bm, corner = cube()
+    edge = next(iter(corner.link_edges))
+    edge.select_set(True)
+    ctx.edit_object = bpy.context.edit_object
+    grab.bm, grab.adaptive = bm, True
+    grab.start_patch(ctx, NS(mouse_x=0, mouse_y=0), 'SLIDE')
+    expected = {v: 2*v.co - w.co for v,w in rails({edge}, sign>0).items()}
+    grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=sign*20, mouse_y=0, shift=False))
+    grab.modal(ctx, NS(type='LEFT_ALT', value='PRESS'))
+    grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=-sign*200, mouse_y=0, shift=False))
+    assert grab.extend and grab.factor == sign
+    assert all(v.co == p for v,p in expected.items())
+    if sign < 0:
+        grab.modal(ctx, NS(type='LEFT_ALT', value='RELEASE'))
+        assert not grab.extend and abs(grab.factor) < 1
+        assert grab.modal(ctx, NS(type='ESC')) == {'CANCELLED'}
+        assert all(v.co == p for v,p in grab.coords.items())
+    else:
+        assert grab.modal(ctx, NS(type='RET', value='PRESS')) == {'FINISHED'}
+        assert len(bm.verts) == 8 and all(v.co == p for v,p in expected.items())
+        validate(bm, {})
+print('Edge rail extension passed')
 # Compare the local coordinate-only preview to Blender's full normal pass.
 for vertex in (True, False):
     bm, _ = cube()
@@ -280,4 +309,98 @@ for angle in (.2, -.3, 0):
 rotation.cancel(ctx)
 assert all(v.co == start for v, start in rotation.original.items())
 print('Local plane preview normals passed')
+# Alt holds the rail across the origin. A factor of -1 extends, never welds.
+bm, v = cube()
+ctx.edit_object = bpy.context.edit_object
+ctx.region_data.perspective_matrix = Matrix.Identity(4)
+grab.vertex, grab.adaptive, grab.bm = True, True, bm
+grab.start_patch(ctx, NS(mouse_x=0, mouse_y=0), 'SLIDE')
+grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=-50, mouse_y=0, shift=False))
+grab.modal(ctx, NS(type='LEFT_ALT', value='PRESS'))
+grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=100, mouse_y=0, shift=False))
+assert abs(v.co.x-1.25) < 1e-6 and grab.factor < 0
+assert grab.modal(ctx, NS(type='RET', value='PRESS')) == {'FINISHED'}
+assert abs(v.co.x-1.25) < 1e-6 and len(bm.verts) == 8
+bm, v = cube()
+assert ops.ngon_move_vertex_topology(grab_mode='SLIDE', factor=-1, offset=(-1,0,0)) == {'FINISHED'}
+assert v.co.x == 3 and len(bm.verts) == 8
+bm, v = cube()
+ctx.edit_object = bpy.context.edit_object
+grab.bm = bm
+bm.faces.active = max(v.link_faces, key=lambda f:f.normal.z)
+ctx.region = NS(type='WINDOW', width=800, height=600, x=40, y=30)
+ctx.region_data.view_matrix = Matrix.Rotation(.5, 4, 'X')
+ctx.region_data.is_perspective = False
+ctx.region_data.view_perspective = 'ORTHO'
+ctx.region_data.perspective_matrix = Matrix.Diagonal((.25,.25,-.1,1.)) @ ctx.region_data.view_matrix
+grab.start_patch(ctx, NS(mouse_x=440, mouse_y=294), 'PUSH')
+grab.modal(ctx, NS(type='LEFT_ALT', value='PRESS', mouse_x=440, mouse_y=294))
+grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=460, mouse_y=314, shift=False))
+assert v.co.x > 1 and v.co.y > 1 and abs(v.co.z-1) < 1e-6
+# Crossing onto the +Y side only changes the plane on a fresh Alt press.
+grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=460, mouse_y=396, shift=False))
+assert abs(v.co.z-1) < 1e-6
+grab.modal(ctx, NS(type='LEFT_ALT', value='RELEASE'))
+grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=450, mouse_y=395, shift=False))
+grab.modal(ctx, NS(type='LEFT_ALT', value='PRESS', mouse_x=450, mouse_y=395))
+assert grab.plane_face == next(f'F{f.index}' for f in v.link_faces if f.normal.y > .99)
+assert abs(v.co.y-1) < 1e-6 and v.co.z < .9, v.co
+grab.modal(ctx, NS(type='WHEELUPMOUSE', value='PRESS'))
+assert grab.planes[grab.plane_index][1].y > .99
+grab.modal(ctx, NS(type='LEFT_ALT', value='RELEASE'))
+assert grab.plane_face == 'NONE'
+grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=460, mouse_y=314, shift=False))
+grab.modal(ctx, NS(type='LEFT_ALT', value='PRESS', mouse_x=460, mouse_y=314))
+assert abs(v.co.z-1) < 1e-6
+expected = v.co.copy()
+picked = bm.faces.active.index
+assert grab.modal(ctx, NS(type='LEFTMOUSE', value='PRESS')) == {'FINISHED'}
+assert grab.plane_face == f'F{picked}'
+assert v.co == expected
+validate(bm, {})
+print('Alt extension and incident plane passed')
+
+# Replay registered properties on an oblique panel. Offsets are distances
+# along two unit tangents even when neither is a local coordinate axis.
+from ngon_low_poly.operators.edge_grab import plane_axes
+for vertex in (True, False):
+    bm, v = cube()
+    top = max(v.link_faces, key=lambda f: f.normal.z)
+    if not vertex:
+        next(e for e in v.link_edges if e in top.edges and e.other_vert(v).co.y < 0).select_set(True)
+    bmesh.ops.rotate(bm, verts=list(bm.verts), cent=Vector(),
+                     matrix=Matrix.Rotation(.4, 3, 'Y') @ Matrix.Rotation(.2, 3, 'X'))
+    index_mesh(bm)
+    normal = top.normal.copy()
+    u, w = plane_axes(normal)
+    starts = [p.co.copy() for p in bm.verts if p.select]
+    command = ops.ngon_move_vertex_topology if vertex else ops.ngon_move_edge_topology
+    assert command(plane_ids=str(top.index), plane_face=f'F{top.index}',
+                   plane_u=.08, plane_v=.03) == {'FINISHED'}
+    for start in starts:
+        delta = min((p.co-start for p in bm.verts if p.select), key=lambda d:d.length)
+        assert abs(delta.dot(normal)) < 1e-5 and abs(delta.dot(u)-.08) < 1e-5
+        assert abs(delta.dot(w)-.03) < 1e-5
+    validate(bm, {})
+print("Oblique face-plane offsets passed")
+# A local fit can retain an open panel without moving a separate island.
+bpy.ops.object.mode_set(mode='OBJECT')
+ops.primitive_plane_add()
+bpy.ops.object.mode_set(mode='EDIT')
+ops.select_mode(type='VERT')
+ops.select_all(action='DESELECT')
+bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
+corner = next(iter(bm.verts))
+corner.select_set(True)
+neighbors = {v:v.co.copy() for v in bm.verts if v != corner}
+remote = bmesh.ops.create_cube(bm, size=.001, matrix=Matrix.Translation((5,0,0)))
+fixed = {v:v.co.copy() for v in remote['verts']}
+bpy.context.window_manager.ngon_min_width = .01
+assert ops.ngon_move_vertex_topology(offset=(0,0,.1)) == {'FINISHED'}
+assert len(bm.faces) == 7 and abs(corner.co.z-.1) < 1e-6
+assert all(0 < (v.co-p).length <= .05 for v,p in neighbors.items())
+assert all(v.co == p for v,p in fixed.items())
+bpy.context.window_manager.ngon_min_width = 0
+validate(bm, {})
+print("Bounded local fit and untouched small details passed")
 addon.unregister()

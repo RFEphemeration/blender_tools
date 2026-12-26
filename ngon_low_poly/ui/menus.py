@@ -23,6 +23,7 @@ def draw_tools(layout):
     layout.operator("mesh.vertex_rip_merge_keep_normals")
     layout.separator()
     layout.operator("mesh.ngon_simplify")
+    layout.operator("mesh.ngon_clean_planes")
 
 
 class NGON_MT_tools(bpy.types.Menu):

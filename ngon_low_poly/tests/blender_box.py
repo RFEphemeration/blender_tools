@@ -180,4 +180,44 @@ for vertex in (True, False):
         bpy.ops.object.mode_set(mode='OBJECT')
 bm.free()
 print("Raised inset pivot sweeps, crease reversals and free grabs passed")
+# A thin recessed wall at the two-corner lock used to jump back to
+# ~.245 radians at .32, .40 and .52 even with an increasing request.
+from ngon_low_poly.operators.face_rotate_topology import FaceRotateTopology, RotationSession
+class RecessDrag(*FaceRotateTopology.__bases__[:-1]):
+    adaptive = True
+    generate_preview = FaceRotateTopology.generate_preview
+
+bm = bmesh.new()
+bmesh.ops.create_cube(bm, size=2)
+bm.normal_update()
+top = max(bm.faces, key=lambda f: f.normal.z)
+bmesh.ops.inset_individual(bm, faces=[top], thickness=.25, depth=-.25)
+index_mesh(bm)
+drag = RecessDrag()
+drag.bm, drag.face, drag.use_center = bm, top, True
+drag.capture_geometry()
+drag.session, drag.result = RotationSession(bm, top), None
+for drag.axis in ((1,0,0), (1,.3,0)):
+    for step in [*range(20,61), *range(60,19,-1)]:
+        drag.angle = step / 100
+        drag.resolve_amount()
+        assert abs(drag.angle - step/100) < 1e-5
+        assert all(len(v.link_edges) >= 3 for v in drag.result[0])
+from ngon_low_poly.geometry.limits import panel_width
+drag.session.delete(drag.result[0])
+target = drag.session.planes[top].rotated((1,0,0), top.calc_center_median(), .24)
+verts, faces = drag.session.generate(target)
+assert min(map(panel_width, faces.values())) < .01
+drag.session.delete(verts)
+bpy.context.window_manager.ngon_min_width = .025
+session = RotationSession(bm, top)
+for angle in (.24, .3, .4):
+    target = session.planes[top].rotated((1,0,0), top.calc_center_median(), angle)
+    verts, faces = session.generate(target)
+    assert min(map(panel_width, faces.values())) >= .025
+    assert faces[0].normal.dot(Vector(target.normal)) > .99999
+    session.delete(verts)
+bpy.context.window_manager.ngon_min_width = 0
+bm.free()
+print("Recessed inset pivot sweeps and sliver prevention passed")
 addon.unregister()

@@ -7,7 +7,7 @@ from .face_rotate import RotationDrag
 from .face_translate import TranslationDrag
 from .island_preview import IslandPreview, TransformSession
 from .edge_grab import EdgeGrab
-from .projection import cursor_offset
+from .projection import DragView, cursor_offset
 from ..geometry.constraints import fit, plane, rotation_limit
 from ..geometry.limits import CONTACT
 from ..geometry.planes import Plane, dot
@@ -162,7 +162,7 @@ class EdgeEdit:
 
 class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
     bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
-    hint = "G: slide   X/Y/Z: local axis   D: bisector   P: toggle parallel   "
+    hint = "Alt: face plane   G: slide   X/Y/Z: local axis   D: bisector   P: toggle parallel   "
     parallel: bpy.props.BoolProperty(name="Keep Face Normals", default=False)
     direction: bpy.props.EnumProperty(name="Direction", items=[
         ('D', "Bisector", "Between adjacent face normals"),
@@ -177,12 +177,22 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
         self.drag_context = context
         self.midpoint = sum((v.co for v in self.edge.verts), Vector()) / 2
         self.units_per_pixel = self.edge.calc_length() / 200
+        self.capture_planes(context, self.edge.link_faces, self.midpoint)
 
     def pointer_sets_direction(self):
-        return self.direction == 'VIEW'
+        return self.alt or self.direction == 'VIEW'
 
     def handle_motion(self, event):
-        if event.type == 'P' and gesture.pressed(event):
+        if event.type in {'LEFT_ALT', 'RIGHT_ALT'}:
+            self.pick_plane(self.drag_context, event)
+            if self.alt:
+                self.previous_direction = self.direction
+                self.direction = 'VIEW'
+            else:
+                self.direction = getattr(self, 'previous_direction', self.direction)
+        elif self.alt and event.type in {'X', 'Y', 'Z', 'D'}:
+            return False
+        elif event.type == 'P' and gesture.pressed(event):
             self.parallel = not self.parallel
         elif event.type in {'X', 'Y', 'Z', 'D'} and gesture.pressed(event):
             self.direction = 'VIEW' if self.direction == event.type else event.type
@@ -190,7 +200,17 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
             gesture.track_mouse(self, event)
         else:
             return False
-        if self.direction == 'D':
+        if self.alt:
+            normal = self.planes[self.plane_index][1]
+            try:
+                offset = DragView(self.drag_context).plane_offset(self.midpoint, self.delta, normal)
+            except ValueError as exc:
+                self.error = str(exc)
+                self.drag_context.area.header_text_set(self.error)
+                return False
+            self.offset = self.store_plane_offset(offset)
+            self.distance = Vector(self.offset).length
+        elif self.direction == 'D':
             self.distance = self.delta.x * self.units_per_pixel
         else:
             lock = None if self.direction == 'VIEW' else self.direction
@@ -255,6 +275,8 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
         return {f: plane(f).translated(self.distance * d) for f, d in offsets.items()}
 
     def readout(self):
+        if getattr(self, 'alt', False):
+            return f"Face {self.planes[self.plane_index][0]}   Edge offset {self.distance:+.5g}"
         mode = "parallel" if self.parallel else "hinge"
         return f"Edge offset {self.distance:+.5g} ({self.direction}, {mode})"
 

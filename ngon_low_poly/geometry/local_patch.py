@@ -1,6 +1,6 @@
 """Local endpoint edits that preserve unrelated panels."""
 from mathutils.geometry import normal
-from .panels import check_triangle, checked_tessellation, partition, flat, tessellate
+from .panels import check_triangle, checked_tessellation, partition, flat, rejoin, tessellate
 from .planes import Plane
 from .replacement import Replacement
 
@@ -52,6 +52,10 @@ class LocalPatch:
                 parts = [tri for tri in triangles if len({ids[v] for v in tri}) == 3]
                 for tri in parts:
                     check_triangle(tri, None, co)
+                # Resolve both aliases of the welded endpoint before
+                # matching shared diagonals on the surviving fragments.
+                co.update({collapse[v]: co[v] for v in ring if v in collapse})
+                parts = rejoin([[collapse.get(v, v) for v in tri] for tri in parts], co)
                 del loops[i]
                 del supports[i]
             else:

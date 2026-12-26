@@ -10,8 +10,12 @@ def replace_mesh(destination, source):
         index_mesh(source)
         active = source.faces.active
         source.to_mesh(temp)
+        # clear() also clears BMesh's selection mode, even in Edit Mode.
+        modes = destination.select_mode
         destination.clear()
         destination.from_mesh(temp)
+        if modes:
+            destination.select_mode = modes
         index_mesh(destination)
         if active is not None:
             destination.faces.active = destination.faces[active.index]

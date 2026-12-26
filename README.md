@@ -52,10 +52,37 @@ at the current mouse position. Each switch discards the previous preview and sta
 | GG | Point toward an incident edge to slide a vertex. Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Hold Ctrl near the endpoint with topology changes enabled to weld on confirmation. |
 | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
 
+For **a vertex or an edge**, press G and then hold **Alt** to move in the plane
+of the incident face under the pointer. To switch planes, release Alt,
+point at another face and press Alt again. Picking uses the original
+face boundaries. If the pointer misses, the active incident face takes
+priority when visible, followed by the most face-on plane.
+The plane extends beyond the polygon boundary. Edge chains can use
+a face shared by the selection. Release Alt to restore the previous
+constraint.
+
+In **Adjust Last Operation** (F9), **Face Plane (Alt)** lists the original
+incident faces and **Off**. Switching faces reuses the same **Offset U**
+and **Offset V** distances in the new plane. U follows the projection of
+local X onto the face (local Y when X is almost perpendicular to it).
+V is the face normal crossed with U. These are local distances, independent
+of the mesh's UV map.
+
+In vertex **GG**, point toward the edge you want to extend, hold **Alt** and
+drag back past the starting vertex. Alt locks the rail. You can also
+hold Alt before moving and drag away from the neighboring vertex.
+Confirm while holding Alt. The opposite endpoint still requires Ctrl
+to weld. A negative vertex factor extends the edge, including at -1.
+
+For **edge GG**, drag left or right to choose the rails. Hold Alt and
+drag through the starting position to extend along those same rails.
+In F9, **Extend Rails** reverses travel along the chosen side. An edge
+extension is limited to one rail length and never welds at that limit.
+
 During G, GGG, face or edge rotation, or Cut and Slide, type a decimal
 value for an exact preview. In GG, type a slide factor such as .5 for
-halfway. Point toward a rail for a vertex (0 to 1). For edges, the sign
-chooses the side (-1 to 1). A full slide welds with topology changes enabled.
+halfway. Point toward a rail for a vertex (-100 to 1). For edges, the sign
+chooses the side (-1 to 1). A slide to the neighbor welds with topology changes enabled.
 Distances use local mesh units and angles use degrees. For a dynamic
 direction, drag first or choose X, Y or Z. Minus toggles the sign.
 Backspace edits the value and clearing it restores mouse control.
@@ -78,6 +105,23 @@ appears, the preview includes fitted neighbors and any panel splits.
 Adjust from there, confirm again to accept, or press Esc to cancel.
 Numeric offsets still require a valid endpoint.
 
+Adaptive vertex and edge-chain push/pull with a mouse offset tries a
+local planar fit before splitting. Selected points stay at the requested
+positions. Other vertices of bent incident panels may shift by up to half
+the grab distance. Vertices of intact incident panels stay fixed, and
+outside n-gons constrain the correction. Normal extrusion and explicit
+welds use the direct split path. Slide and free move use their own local
+fit without that distance cap. A single manifold edge uses its supporting
+planes first when possible.
+
+**Min Face Width** defaults to zero (off). Set a distance in mesh-local
+units to discourage slivers during adaptive transforms. For a triangle
+this measures the shortest altitude. For other panels it checks the
+smallest span perpendicular to a boundary edge. A narrow region of a
+larger concave polygon can still escape this check. Existing thin faces
+can remain if they do not get narrower. Rotation can try a different
+corner fit or split before limiting travel.
+
 Expand **Blender Tools** at the bottom for Blender's native **Make Faces
 Planar**, **Limited Dissolve**, and **Decimate Geometry**. These act on the
 selection using Blender's own settings. Use F9 to adjust the result. The
@@ -96,13 +140,15 @@ Merge Faces, Transfer Face Normal, Dissolve and Make Planar apply immediately.
 Adjust settings in the bottom-left **Adjust Last Operation** panel or press
 **F9**. Adjustments replace the result in a single undo step. Ctrl-click a
 tool button to choose settings before applying. Simplify keeps its live
-preview dialog. OK accepts the preview and Cancel restores the original mesh.
+preview dialog. Choose **Inspect** to orbit with MMB, pan with Shift+MMB
+and zoom with the wheel. Enter or left-click accepts the preview.
+Esc or right-click restores the original mesh.
 Corner Slide and Rip accept typed local offsets, horizontal motion, Shift for fine control and
 Enter or left-click to accept. Rip/Merge uses the selection. One corner starts a rip.
 Two adjacent vertices preview a weld to the last selected vertex.
 
-F9 shows the settings for the current grab mode. Slide Factor runs from
-zero to one along the chosen rail. For an edge, negative values choose
+F9 shows the settings for the current grab mode. A positive Slide Factor
+moves toward the chosen neighbor. For an edge, negative values choose
 the other side. In vertex slide, **Slide Toward** picks a connected edge
 by direction. For vertex push/pull, clear the local offset to adjust
 **Normal Distance** instead.
@@ -348,6 +394,13 @@ brush does not check for collisions with distant geometry. Reduce noise
 or erase part of the stroke if validation rejects a preview.
 
 ## Simplifying a mesh
+
+For triangulation cleanup, use **Mesh > Merge by Normal Angle** in the
+Planar Modeling sidebar. It merges adjacent planar faces within 1 degree
+by default, skipping seams, sharp edges and material boundaries. It may
+adjust perimeter positions to fit the averaged plane. It does not target
+a vertex count. Use F9 to adjust the angle or enable **Selected Faces
+Only**. Ctrl-click to choose those settings before applying.
 
 The simplifier has three targets for the whole mesh.
 

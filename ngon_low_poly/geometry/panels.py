@@ -93,6 +93,11 @@ def partition(ring, triangles, co, moving, *, keep_stationary=False, original=No
                 return [strip, rest]
 
     # On a concave panel only remove diagonals from the existing tessellation.
+    return rejoin(triangles, co, moving, keep_stationary)
+
+
+def rejoin(triangles, co, moving=(), keep_stationary=False):
+    """Remove internal diagonals only among fragments of one original polygon."""
     pieces = []
     for tri in triangles:
         part = list(tri)

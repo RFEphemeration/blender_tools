@@ -1,5 +1,6 @@
 """Object-local point and drag projection for the active viewport."""
 from mathutils import Vector
+from bpy_extras import view3d_utils
 from .gesture import SNAP_PIXELS
 
 
@@ -9,6 +10,7 @@ class DragView:
         if not region or region.type != 'WINDOW':
             region = next(r for r in context.area.regions if r.type == 'WINDOW')
         view = context.region_data or context.space_data.region_3d
+        self.region, self.view = region, view
         self.world = context.edit_object.matrix_world
         self.projection = view.perspective_matrix
         self.matrix = self.projection @ self.world
@@ -34,20 +36,49 @@ class DragView:
             if ray.length > 1e-4:
                 yield other, ray, start[1], end[1]
 
-    def slide(self, vertex, delta, snap):
+    def pick_plane(self, tree, mouse):
+        """Pick the nearest original incident face using window coordinates."""
+        xy = (mouse.x - self.region.x, mouse.y - self.region.y)
+        origin = view3d_utils.region_2d_to_origin_3d(self.region, self.view, xy)
+        ray = view3d_utils.region_2d_to_vector_3d(self.region, self.view, xy)
+        inverse = self.world.inverted_safe()
+        return tree.ray_cast(inverse @ origin, inverse.to_3x3() @ ray)[2]
+
+    def plane_offset(self, center, delta, normal):
+        """Intersect the cursor ray with the original face plane in local space."""
+        clip = self.matrix @ center.to_4d()
+        clip.x += delta.x * clip.w / self.size.x
+        clip.y += delta.y * clip.w / self.size.y
+        inverse = self.matrix.inverted_safe()
+        point = inverse @ clip
+        depth = inverse.col[2]
+        ray = depth.xyz - center * depth.w
+        denom = normal.dot(ray)
+        if abs(denom) <= .001 * ray.length:
+            raise ValueError("Face is edge-on. Release Alt and point at another face")
+        point -= depth * (normal.dot(point.xyz - center * point.w) / denom)
+        if point.w <= 1e-8:
+            raise ValueError("Face plane is behind view")
+        return point.xyz / point.w - center
+
+    def slide(self, vertex, delta, snap, *, extend=False, rail=None):
         """Choose by screen direction, then undo perspective foreshortening."""
         best = None
         for other, ray, start, end in self.rails(vertex):
             along = ray.normalized().dot(delta)
-            rank = (along, -abs(along-ray.length), -other.index)
+            if rail is not None and other != rail:
+                continue
+            rank = (-along if extend else along, -abs(along-ray.length), -other.index)
             if best is None or rank > best[0]:
-                best = rank, other, ray.length, start, end
+                best = rank, other, ray.length, start, end, along
         if best is None:
             raise ValueError("No visible slide direction")
-        (along, _, _), other, length, start, end = best
+        _, other, length, start, end, along = best
         if snap and along >= max(.5*length, length-SNAP_PIXELS):
             return other, 1.0
-        u = min(1.0, max(0.0, along/length))
+        u = min(1.0, along/length)
+        if u < 0:
+            return other, max(-100., u*start / max(.25*end, (1-u)*end + u*start)) if extend else 0.
         t = u*start / ((1-u)*end + u*start)
         return other, min(.9999, t)
 

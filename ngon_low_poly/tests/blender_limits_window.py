@@ -522,6 +522,43 @@ def scenario():
     yield
     assert panel_state() == clipped
     print('Clipped panel attributes and history passed', flush=True)
+    # Inspect Simplify from another angle before deciding. A modal
+    # viewport navigation gesture must not consume the owner's undo.
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.context.tool_settings.mesh_select_mode = (True, True, True)
+        bpy.ops.ed.undo_push(message="Inspect sphere")
+    yield
+    for action in ('ESC', 'LEFTMOUSE'):
+        send('MOUSEMOVE')
+        yield
+        with override():
+            assert bpy.ops.mesh.ngon_simplify('INVOKE_DEFAULT', True, vertices=38) == {'RUNNING_MODAL'}
+        yield
+        assert len(mesh().verts) == 38
+        send('RET')
+        yield
+        send('RET', value='RELEASE')
+        yield
+        view = area.spaces.active.region_3d
+        start = view.view_rotation.copy()
+        send('MIDDLEMOUSE')
+        yield
+        send('MOUSEMOVE', 80)
+        yield
+        send('MIDDLEMOUSE', 80, 'RELEASE')
+        yield
+        assert start != view.view_rotation and len(mesh().verts) == 38
+        send(action, 80)
+        yield
+        assert len(mesh().verts) == (42 if action == 'ESC' else 38)
+        assert mesh().select_mode == {'VERT', 'EDGE', 'FACE'}
+    with override():
+        bpy.ops.ed.undo()
+    yield
+    assert len(mesh().verts) == 42
     print('Window limits test passed', flush=True)
 
 

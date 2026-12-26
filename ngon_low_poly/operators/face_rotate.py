@@ -185,7 +185,9 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
         if abs(first) > 1e-3 and min((anchor-p).length for p in self.initial_corners) < self.travel * .999:
             # Stay slightly inside the valid side so rounding a
             # nearly collapsed edge to Blender floats won't flip a face.
-            if self.try_amount(first * .999995):
+            # Rebuilt recessed rims need enough width for a stable
+            # polygon normal after converting the corners to floats.
+            if self.try_amount(first * (.9999 if self.adaptive else .999995)):
                 face = self.result[1][0] if self.adaptive else self.face
                 anchor = min(face.verts, key=lambda v: (v.co-anchor).length).co.copy()
                 for v in self.locked:

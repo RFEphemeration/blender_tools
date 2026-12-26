@@ -37,7 +37,7 @@ for adaptive in (True, False):
                            window_manager=NS(ngon_adaptive=adaptive))
         addon.ui.panels.NGON_PT_tools.draw(NS(layout=layout), panel_context)
         assert len(rows) == (2 if width == 340 else 0)
-        assert len(set(commands)) == len(commands) == 13
+        assert len(set(commands)) == len(commands) == 14
         assert sum(name.endswith('_topology') for name in commands) == (5 if adaptive else 0)
         layouts.append(commands)
     assert layouts[0] == layouts[1]
