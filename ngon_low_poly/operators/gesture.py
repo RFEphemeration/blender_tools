@@ -11,6 +11,15 @@ CONFIRM_HINT = "LMB/Enter: confirm   Esc/RMB: cancel"
 HINT = "Shift: fine   " + CONFIRM_HINT
 
 
+def drag_header(label, *, error="", controls="", limited=False):
+    """Only offer confirmation for an actionable preview."""
+    if error:
+        return f"{error}   Adjust movement   Esc/RMB: cancel"
+    if limited:
+        label += "  (limit)"
+    return f"{label}   {controls}{HINT}"
+
+
 def pressed(event):
     return event.value == 'PRESS' and not getattr(event, 'is_repeat', False)
 

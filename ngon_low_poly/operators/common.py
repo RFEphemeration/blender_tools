@@ -113,13 +113,11 @@ class MeshEdit:
             self.preview_changed = False
         bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=True)
         if drag:
-            label = self.preview_error or f"Offset {self.distance:+.5g}"
-            if limited:
-                label += " (limit)"
             if self.static_preview:
                 label = "Merge to active vertex   " + gesture.CONFIRM_HINT
             else:
-                label += "   " + gesture.HINT
+                label = gesture.drag_header(f"Offset {self.distance:+.5g}",
+                                            error=self.preview_error, limited=limited)
             context.area.header_text_set(label)
         context.area.tag_redraw()
 

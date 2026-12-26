@@ -94,9 +94,8 @@ class PlaneDrag(MeshEdit):
         self.normals = {f: f.normal.copy() for v in self.original for f in v.link_faces}
 
     def status(self, context):
-        label = self.error or self.readout() + ("  (limit)" if self.limited else "")
-        context.area.header_text_set(
-            f"{label}  |  {self.hint}{gesture.HINT}")
+        context.area.header_text_set(gesture.drag_header(
+            self.readout(), controls=self.hint, error=self.error, limited=self.limited))
 
     def restore(self):
         for v, co in self.original.items():

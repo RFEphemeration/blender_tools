@@ -98,6 +98,26 @@ assert ops.ngon_move_edge_topology(direction='Z',distance=.1) == {'FINISHED'}
 edge, = [e for e in bm.edges if e.select]
 assert all(abs(v.co.z-1.1)<1e-5 and abs(v.co.y-1)<1e-5 for v in edge.verts)
 print('Local axes and vertex weld passed')
+
+# A rejected move stays adjustable. A second confirmation cannot turn
+# the same invalid preview into an edit or duplicate a warning.
+bm, v = cube()
+headers = []
+ctx.area.header_text_set = headers.append
+ctx.edit_object = bpy.context.edit_object
+grab = EdgeGrab()
+grab.bm, grab.vertex, grab.adaptive = bm, True, False
+grab.refresh = lambda context: bm.normal_update()
+grab.start_patch(ctx, NS(mouse_x=0, mouse_y=0), 'FREE')
+grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=-2000, mouse_y=0, shift=False))
+for key in ('LEFTMOUSE', 'RET'):
+    assert grab.modal(ctx, NS(type=key, value='PRESS')) == {'RUNNING_MODAL'}
+    assert 'Adjust movement' in headers[-1] and 'confirm' not in headers[-1]
+grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=-20, mouse_y=0, shift=False))
+assert 'confirm' in headers[-1] and not grab.patch_error
+assert grab.modal(ctx, NS(type='RET', value='PRESS')) == {'FINISHED'}
+assert headers[-1] is None and abs(v.co.x-.95) < 1e-5
+print('Blocked grab adjustment passed')
 for vertex in (True, False):
     bm, v = cube()
     if vertex:

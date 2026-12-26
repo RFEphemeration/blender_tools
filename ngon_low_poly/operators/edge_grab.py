@@ -117,8 +117,11 @@ class EdgeGrab:
             label += "   Weld on confirm" if self.weld else "   Ctrl: weld"
         return label + "   X/Y/Z: local   D: normal   G: slide"
 
-    def patch_status(self, context, error=""):
-        context.area.header_text_set((error or self.patch_readout()) + "   " + gesture.HINT)
+    def patch_status(self, context):
+        label = self.patch_readout()
+        if self.limit_snapshot is not None:
+            label = "Planar limit   " + label
+        context.area.header_text_set(gesture.drag_header(label, error=self.patch_error))
 
     def reset_patch(self):
         if self.limit_snapshot is not None:
@@ -179,7 +182,7 @@ class EdgeGrab:
             for v in self.coords:
                 v.co += self.directions[v] * self.distance
         self.refresh(context)
-        self.patch_status(context, self.patch_error)
+        self.patch_status(context)
 
     def offer_free_limit(self, context):
         # A rejected endpoint must not silently commit a different move.
@@ -202,7 +205,7 @@ class EdgeGrab:
         self.delta.zero()
         self.offset = offset
         self.refresh(context)
-        self.patch_status(context, "Planar limit   " + self.patch_readout())
+        self.patch_status(context)
         return True
 
     def apply_edit(self, bm):
@@ -256,7 +259,6 @@ class EdgeGrab:
                 self.patch_preview(context, event.ctrl)
             elif event.type in gesture.CONFIRM:
                 if getattr(self, 'patch_error', ''):
-                    self.report({'WARNING'}, self.patch_error)
                     return {'RUNNING_MODAL'}
                 if self.limit_snapshot is not None:
                     self.limit_snapshot.free()
@@ -275,8 +277,8 @@ class EdgeGrab:
                             and self.grab_mode == 'FREE' and self.offer_free_limit(context)):
                         return {'RUNNING_MODAL'}
                     self.patch_preview(context, snapped)
-                    self.patch_status(context, str(exc) + "   Adjust or Esc")
-                    self.report({'WARNING'}, str(exc))
+                    self.patch_error = str(exc)
+                    self.patch_status(context)
                     return {'RUNNING_MODAL'}
                 self.refresh(context)
                 context.area.header_text_set(None)
