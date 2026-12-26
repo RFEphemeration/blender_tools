@@ -1,14 +1,23 @@
-import sys, bpy, bmesh
+"""Run against the saved Edit Mode selection without writing the fixture."""
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+import sys
+
+import bpy
+import bmesh
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ngon_low_poly as addon
-addon.register()
-from ngon_low_poly.geometry.topology import *
+from ngon_low_poly.geometry.topology import index_mesh, validate
+from mathutils import Vector
+from ngon_low_poly.geometry.constraints import plane
+from ngon_low_poly.geometry.intersections import closest_intersection
 from ngon_low_poly.operators.face_rotate_topology import RotationSession
-bm=bmesh.from_edit_mesh(bpy.context.edit_object.data)
+
+addon.register()
+bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
 index_mesh(bm)
-f=bm.faces.active
-sel=[x.index for x in bm.faces if x.select]
+f = bm.faces.active
+sel = [x.index for x in bm.faces if x.select]
 assert sel == [17]
 original = [plane(bm.faces[i]) for i in (0, 7, 3)]
 session = RotationSession(bm, f)

@@ -1,14 +1,19 @@
-import sys, bpy, bmesh
+"""Run against the saved Edit Mode selection without writing the fixture."""
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+import sys
+
+import bpy
+import bmesh
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ngon_low_poly as addon
+from ngon_low_poly.geometry.topology import index_mesh, validate
+
 addon.register()
-from ngon_low_poly.geometry.topology import *
-from ngon_low_poly.operators.face_rotate_topology import RotationSession
-bm=bmesh.from_edit_mesh(bpy.context.edit_object.data)
+bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
 index_mesh(bm)
-f=bm.faces.active
-sel=[x.index for x in bm.faces if x.select]
+f = bm.faces.active
+sel = [x.index for x in bm.faces if x.select]
 assert sel == [1, 4]
 mode = 'ACTIVE' if '--active' in sys.argv else 'AVERAGE'
 normal = f.normal.copy() if mode == 'ACTIVE' else (f.normal + bm.faces[1].normal).normalized()

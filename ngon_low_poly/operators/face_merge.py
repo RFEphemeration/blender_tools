@@ -14,7 +14,7 @@ class FaceMerge(ImmediateEdit, bpy.types.Operator):
 
     def execute(self, context):
         self.adaptive = context.window_manager.ngon_adaptive
-        return super().execute(context)
+        return ImmediateEdit.execute(self, context)
 
     def apply_edit(self, bm):
         indices = [f.index for f in bm.faces if f.select]

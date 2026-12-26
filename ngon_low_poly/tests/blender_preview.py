@@ -14,7 +14,8 @@ from ngon_low_poly.geometry.topology import index_mesh
 addon.register()
 ops = bpy.ops.mesh
 area = NS(type='VIEW_3D', header_text_set=lambda text: None, tag_redraw=lambda: None)
-wm = NS(invoke_props_dialog=lambda op, width: {'RUNNING_MODAL'}, modal_handler_add=lambda op: None)
+wm = NS(ngon_adaptive=True, invoke_props_dialog=lambda op, width: {'RUNNING_MODAL'},
+        modal_handler_add=lambda op: None)
 start = NS(ctrl=False, mouse_x=0)
 for cls in addon.classes:
     name = getattr(cls, 'bl_idname', '')
