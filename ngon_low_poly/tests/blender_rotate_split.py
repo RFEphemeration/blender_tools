@@ -1,0 +1,32 @@
+import sys, bpy, bmesh
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+import ngon_low_poly as addon
+addon.register()
+from ngon_low_poly.geometry.topology import *
+from ngon_low_poly.operators.face_rotate_topology import RotationSession
+bm=bmesh.from_edit_mesh(bpy.context.edit_object.data)
+index_mesh(bm)
+f=bm.faces.active
+sel=[x.index for x in bm.faces if x.select]
+assert sel == [17]
+original = [plane(bm.faces[i]) for i in (0, 7, 3)]
+for axis in [(1,0,0), (0,1,0), (0,0,1)]:
+    session = RotationSession(bm, f)
+    for angle in (.1, -.1):
+        target = plane(f).rotated(axis, f.calc_center_median(), angle)
+        session.show(session.generate(target))
+    session.restore()
+assert bpy.ops.mesh.ngon_rotate_topology(angle=-.1, axis=(1,0,0)) == {'FINISHED'}
+bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
+index_mesh(bm)
+validate(bm, {})
+def panel(p):
+    return next(g for g in bm.faces if g.normal.dot(Vector(p.normal)) > .999999
+                and abs(plane(g).offset-p.offset) < 1e-5)
+left, right, opposite = map(panel, original)
+shared, = set(left.edges) & set(right.edges)
+assert any(v in opposite.verts for v in shared.verts)
+assert any(v in bm.faces.active.verts for v in shared.verts)
+assert len(bm.faces.active.verts) == 3
+print("Rotated through the short rim and preserved the opposite plane")

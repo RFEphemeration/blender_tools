@@ -1,6 +1,7 @@
 """Rebuild a face's corner fans without imposing global convexity."""
 from functools import lru_cache
 from math import dist
+from mathutils import Vector
 from .intersections import closest_intersection
 from .planes import dot, add, scale, cross
 from .solid import boundary_lines
@@ -131,4 +132,37 @@ def rebuild(faces, planes, target, secondary=None):
             ids.extend(chain(groups[v], set(loop.link_loop_prev.edge.link_faces),
                              set(loop.edge.link_faces)))
         loops[index] = ids
+    reconnect_crossed_edges(faces, planes, target, groups, points, loops)
     return points, loops
+
+
+def reconnect_crossed_edges(faces, planes, target, groups, points, loops):
+    """Exchange the shared plane pair when a short rim edge passes through zero."""
+    active = faces[0]
+    used = set()
+    for loop in active.loops:
+        edge = loop.edge
+        a, b = loop.vert, loop.link_loop_next.vert
+        if (not edge.is_manifold or edge.calc_length() > 1e-5 or
+                any(v in used or len(v.link_faces) != 3 or len(groups[v]) != 1
+                    for v in (a, b))):
+            continue
+        i, j = next(iter(groups[a])), next(iter(groups[b]))
+        if (Vector(points[j])-Vector(points[i])).dot(b.co-a.co) >= 0:
+            continue
+        opposite = loop.link_loop_radial_next.face
+        left, = set(a.link_faces) - {active, opposite}
+        right, = set(b.link_faces) - {active, opposite}
+        if left == right or min(len(active.verts), len(opposite.verts)) <= 3:
+            continue
+        # The opposing corner stays at the intersection of its three
+        # stationary planes. The new edge runs between the two side panels.
+        sides = (planes[left], planes[right])
+        points[i] = closest_intersection(a.co, (target, *sides))
+        points[j] = closest_intersection(b.co, (planes[opposite], *sides))
+        loops[0].remove(j)
+        loops[faces.index(opposite)].remove(i)
+        first, second = loops[faces.index(left)], loops[faces.index(right)]
+        first.insert(first.index(i), j)
+        second.insert(second.index(j), i)
+        used.update((a, b))
