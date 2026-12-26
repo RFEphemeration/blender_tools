@@ -1,5 +1,6 @@
 import bmesh
 import bpy
+from . import gesture
 from ..geometry.topology import commit, index_mesh
 from ..geometry.transfer import replace_mesh
 
@@ -99,19 +100,22 @@ class MeshEdit:
             self.finish_preview(context, False)
 
     def modal(self, context, event):
-        if event.type in {'RIGHTMOUSE', 'ESC', 'WINDOW_DEACTIVATE'}:
+        if event.type in gesture.CANCEL:
             return self.finish_preview(context, False)
         if event.type == 'MOUSEMOVE' and getattr(self, 'mode', '') != 'MERGE':
-            self.distance += (event.mouse_x-self.last_x)*self.drag_scale*(.1 if event.shift else 1)
+            self.distance += (event.mouse_x-self.last_x)*self.drag_scale*gesture.gain(event)
             self.last_x = event.mouse_x
             self.update_preview(context)
-        elif event.value == 'PRESS':
+        elif gesture.pressed(event):
             if event.type == 'M' and hasattr(self, 'mode'):
                 self.mode = 'MERGE' if self.mode == 'RIP' else 'RIP'
                 self.last_x = event.mouse_x
                 self.update_preview(context)
-            elif event.type in {'LEFTMOUSE','RET','NUMPAD_ENTER'} and self.preview_valid:
-                return self.finish_preview(context, True)
+            elif event.type in gesture.CONFIRM:
+                if self.preview_valid:
+                    return self.finish_preview(context, True)
+                if not self.preview_error:
+                    return self.finish_preview(context, False)
         return {'RUNNING_MODAL'}
 
     def execute(self, context):

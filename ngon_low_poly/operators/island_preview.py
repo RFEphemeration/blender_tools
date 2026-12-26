@@ -1,6 +1,7 @@
 """Reversible display of a replacement mesh island."""
 import bmesh
 from mathutils.kdtree import KDTree
+from . import gesture
 from ..geometry.local_patch import LocalPatch
 from ..geometry.limits import PLANAR
 from ..geometry.planes import dot
@@ -134,12 +135,11 @@ class SlideSnap:
     """Snap a moving plane to a vertex only if the actual cap reaches it."""
 
     def handle_motion(self, event):
-        if event.type in {'LEFT_CTRL', 'RIGHT_CTRL'}:
+        if event.type in gesture.CONTROLS:
             self.set_amount(self.pixels)
         elif not super().handle_motion(event):
             return False
-        self.snap_requested = (event.value == 'PRESS' if event.type in {'LEFT_CTRL', 'RIGHT_CTRL'}
-                               else getattr(event, 'ctrl', False))
+        self.snap_requested = gesture.snap_held(event)
         return True
 
     def resolve_amount(self):
@@ -148,7 +148,7 @@ class SlideSnap:
         if requested and getattr(self, 'snap_requested', False):
             candidates = ((abs(value-requested), value, point)
                           for value, point in self.contacts
-                          if value * requested > 0 and abs(value-requested) <= 14*self.units_per_pixel)
+                          if value * requested > 0 and abs(value-requested) <= gesture.SNAP_PIXELS*self.units_per_pixel)
             for _, value, point in sorted(candidates, key=lambda item: item[0])[:8]:
                 if self.try_amount(value):
                     cap = self.result[1][self.session.active_index]

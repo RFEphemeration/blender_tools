@@ -2,6 +2,7 @@
 import bpy
 import bmesh
 from mathutils import Vector
+from . import gesture
 from .face_rotate import RotationDrag
 from .face_translate import TranslationDrag
 from .island_preview import IslandPreview, TransformSession
@@ -183,14 +184,12 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
         self.units_per_pixel = self.edge.calc_length() / 200
 
     def handle_motion(self, event):
-        if event.type == 'P' and event.value == 'PRESS':
+        if event.type == 'P' and gesture.pressed(event):
             self.parallel = not self.parallel
-        elif event.type in {'X', 'Y', 'Z', 'D'} and event.value == 'PRESS':
+        elif event.type in {'X', 'Y', 'Z', 'D'} and gesture.pressed(event):
             self.direction = 'VIEW' if self.direction == event.type else event.type
         elif event.type == 'MOUSEMOVE':
-            mouse = Vector((event.mouse_x, event.mouse_y))
-            self.delta += (mouse-self.last_mouse) * (.1 if event.shift else 1)
-            self.last_mouse = mouse
+            gesture.track_mouse(self, event)
         else:
             return False
         if self.direction == 'D':

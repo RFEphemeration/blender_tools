@@ -113,6 +113,21 @@ def scenario():
         yield
         assert state() == original
         print(kind, 'grab cycle passed', flush=True)
+        # Returning to zero must not run repair or consume an undo entry.
+        previous = [o.as_pointer() for o in bpy.context.window_manager.operators]
+        send('MOUSEMOVE')
+        yield
+        with override():
+            assert op('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+        yield
+        send('G')
+        send('G', value='RELEASE')
+        yield
+        send('RET')
+        yield
+        assert state() == original
+        assert [o.as_pointer() for o in bpy.context.window_manager.operators] == previous
+        print(kind, 'zero slide left undo history unchanged', flush=True)
 
     # Snap near an endpoint, release the modifier, then confirm the weld.
     send('MOUSEMOVE')

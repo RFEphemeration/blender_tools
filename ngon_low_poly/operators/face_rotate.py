@@ -3,6 +3,7 @@ from itertools import combinations
 import bpy
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
+from . import gesture
 from .interactive import FaceLocalFit, PlaneDrag
 from .common import selected
 from ..geometry.limits import contact_radius, PLANAR
@@ -51,9 +52,7 @@ class RotationDrag(PlaneDrag):
         context.window.cursor_warp(self.last_x, int(self.origin.y))
 
     def handle_motion(self, event):
-        if event.type in {'X', 'Y', 'Z', 'D'} and event.value == 'PRESS':
-            if getattr(event, 'is_repeat', False):
-                return False
+        if event.type in {'X', 'Y', 'Z', 'D'} and gesture.pressed(event):
             self.axis_name = 'D' if self.axis_name == event.type else event.type
             self.tilt_mouse = Vector((event.mouse_x, event.mouse_y))
             self.last_x = event.mouse_x
@@ -70,7 +69,7 @@ class RotationDrag(PlaneDrag):
         # lock toggle. Scaling the entire radius makes the face jump.
         mouse = Vector((event.mouse_x, event.mouse_y))
         if event.shift:
-            self.origin += .9 * (mouse - self.tilt_mouse)
+            self.origin += (1 - gesture.FINE_GAIN) * (mouse - self.tilt_mouse)
         self.tilt_mouse = mouse
         delta = mouse - self.origin
         direction = self.to_local @ delta.to_3d()

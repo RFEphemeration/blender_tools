@@ -1,5 +1,6 @@
 """Shared modal controls for plane edits."""
 import bmesh
+from . import gesture
 from .common import MeshEdit, selected, check_mesh, change_plane
 from ..geometry.constraints import affected_vertices, fit, warped, local_face_moves
 from ..geometry.topology import index_mesh, validate_patch
@@ -94,7 +95,7 @@ class PlaneDrag(MeshEdit):
     def status(self, context):
         label = self.error or self.readout() + ("  (limit)" if self.limited else "")
         context.area.header_text_set(
-            f"{label}  |  {self.hint}Shift: fine   LMB/Enter: confirm   Esc/RMB: cancel")
+            f"{label}  |  {self.hint}{gesture.HINT}")
 
     def restore(self):
         for v, co in self.original.items():
@@ -151,17 +152,18 @@ class PlaneDrag(MeshEdit):
         context.area.header_text_set(None)
 
     def modal(self, context, event):
-        if event.type in {'RIGHTMOUSE', 'ESC', 'WINDOW_DEACTIVATE'}:
+        if event.type in gesture.CANCEL:
             self.cancel(context)
             return {'CANCELLED'}
         if self.handle_motion(event):
             self.preview(context)
-        elif event.value == 'PRESS':
-            if event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'}:
-                if not self.error:
-                    self.confirm(context)
-                    context.area.header_text_set(None)
-                    return {'FINISHED'}
+        elif event.type in gesture.CONFIRM and gesture.pressed(event) and not self.error:
+            if not getattr(self, self.amount_property):
+                self.cancel(context)
+                return {'CANCELLED'}
+            self.confirm(context)
+            context.area.header_text_set(None)
+            return {'FINISHED'}
         return {'RUNNING_MODAL'}
 
     def confirm(self, context):
@@ -170,7 +172,7 @@ class PlaneDrag(MeshEdit):
     def handle_motion(self, event):
         if event.type != 'MOUSEMOVE':
             return False
-        self.pixels += (event.mouse_x-self.last_x) * (0.1 if event.shift else 1.0)
+        self.pixels += (event.mouse_x-self.last_x) * gesture.gain(event)
         self.last_x = event.mouse_x
         self.set_amount(self.pixels)
         return True

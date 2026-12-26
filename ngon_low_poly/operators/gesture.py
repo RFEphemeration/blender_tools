@@ -1,0 +1,28 @@
+"""Shared conventions for Blender modal transforms."""
+from mathutils import Vector
+
+CANCEL = {'ESC', 'RIGHTMOUSE', 'WINDOW_DEACTIVATE'}
+CONFIRM = {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'}
+CONTROLS = {'LEFT_CTRL', 'RIGHT_CTRL'}
+SNAP_PIXELS = 14
+SLIDE_PIXELS = 200
+FINE_GAIN = .1
+HINT = "Shift: fine   LMB/Enter: confirm   Esc/RMB: cancel"
+
+
+def pressed(event):
+    return event.value == 'PRESS' and not getattr(event, 'is_repeat', False)
+
+
+def snap_held(event):
+    return event.value == 'PRESS' if event.type in CONTROLS else getattr(event, 'ctrl', False)
+
+
+def gain(event):
+    return FINE_GAIN if event.shift else 1.0
+
+
+def track_mouse(drag, event):
+    mouse = Vector((event.mouse_x, event.mouse_y))
+    drag.delta += (mouse - drag.last_mouse) * gain(event)
+    drag.last_mouse = mouse

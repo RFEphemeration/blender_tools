@@ -3,6 +3,7 @@ import bpy
 import bmesh
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
+from . import gesture
 from .common import check_mesh
 from ..geometry.grab import commit_grab, rails
 from ..geometry.topology import index_mesh
@@ -93,7 +94,7 @@ class EdgeGrab:
             label += "   Weld on confirm" if self.weld else "   Ctrl: weld to neighbor"
         if self.grab_mode == 'SLIDE' and self.adaptive:
             label += "   Snapped: weld on confirm" if abs(self.factor) == 1 else "   Ctrl: snap to endpoint"
-        context.area.header_text_set((error or label) + "   Shift: fine   Enter: confirm   Esc: cancel")
+        context.area.header_text_set((error or label) + "   " + gesture.HINT)
 
     def reset_patch(self):
         for v, p in self.coords.items():
@@ -114,7 +115,7 @@ class EdgeGrab:
                 def project(p):
                     return location_3d_to_region_2d(region, view, context.edit_object.matrix_world @ p)
                 dest = project(center+offset)
-                best = 14
+                best = gesture.SNAP_PIXELS
                 for edge in v.link_edges:
                     point = edge.other_vert(v).co
                     screen = project(point)
@@ -143,15 +144,15 @@ class EdgeGrab:
             if candidates:
                 along, length, w = max(candidates, key=lambda item: item[0])
                 self.factor = min(.9999, max(0, along/length))
-                if snap and self.adaptive and along >= max(.5*length, length-14):
+                if snap and self.adaptive and along >= max(.5*length, length-gesture.SNAP_PIXELS):
                     self.factor = 1
                 self.offset = w.co-v.co
                 v.co = v.co.lerp(w.co, self.factor)
             else:
                 self.patch_error = "No visible slide direction"
         elif self.grab_mode == 'SLIDE':
-            self.factor = max(-.9999, min(.9999, self.delta.x/200))
-            if snap and self.adaptive and abs(self.delta.x) >= 186:
+            self.factor = max(-.9999, min(.9999, self.delta.x/gesture.SLIDE_PIXELS))
+            if snap and self.adaptive and abs(self.delta.x) >= gesture.SLIDE_PIXELS - gesture.SNAP_PIXELS:
                 self.factor = 1 if self.delta.x > 0 else -1
             if self.factor:
                 try:
@@ -187,7 +188,7 @@ class EdgeGrab:
         context.area.header_text_set(None)
 
     def modal(self, context, event):
-        if event.type == 'G' and event.value == 'PRESS' and not getattr(event, 'is_repeat', False):
+        if event.type == 'G' and gesture.pressed(event):
             mode = {'PUSH': 'SLIDE', 'SLIDE': 'FREE', 'FREE': 'PUSH'}[self.grab_mode]
             self.cancel(context)
             if mode == 'PUSH' and self.single_edge:
@@ -199,31 +200,33 @@ class EdgeGrab:
             return {'RUNNING_MODAL'}
         if not self.patch:
             return super().modal(context, event)
-        if event.type in {'ESC', 'RIGHTMOUSE', 'WINDOW_DEACTIVATE'}:
+        if event.type in gesture.CANCEL:
             self.cancel(context)
             return {'CANCELLED'}
         if event.type == 'MOUSEMOVE':
-            mouse = Vector((event.mouse_x, event.mouse_y))
-            self.delta += (mouse-self.last_mouse) * (.1 if event.shift else 1)
-            self.last_mouse = mouse
-            self.patch_preview(context, getattr(event, 'ctrl', False))
+            gesture.track_mouse(self, event)
+            self.patch_preview(context, gesture.snap_held(event))
         elif (self.adaptive and (self.grab_mode == 'SLIDE' or self.vertex and self.grab_mode == 'PUSH')
-              and event.type in {'LEFT_CTRL', 'RIGHT_CTRL'}):
-            self.patch_preview(context, event.value == 'PRESS')
-        elif event.value == 'PRESS':
+              and event.type in gesture.CONTROLS):
+            self.patch_preview(context, gesture.snap_held(event))
+        elif gesture.pressed(event):
             if (self.grab_mode in {'FREE','PUSH'} and event.type in {'X','Y','Z'}
                     or self.grab_mode == 'PUSH' and event.type == 'D'):
                 self.lock = None if self.lock == event.type else event.type
                 self.patch_preview(context, event.ctrl)
-            elif event.type in {'LEFTMOUSE','RET','NUMPAD_ENTER'}:
+            elif event.type in gesture.CONFIRM:
                 if getattr(self, 'patch_error', ''):
                     self.report({'WARNING'}, self.patch_error)
                     return {'RUNNING_MODAL'}
+                if all(v.co == p for v, p in self.coords.items()):
+                    self.cancel(context)
+                    return {'CANCELLED'}
+                snapped = self.weld or abs(self.factor) == 1
                 self.reset_patch()
                 try:
                     self.apply_edit(self.bm)
                 except (ValueError, RuntimeError) as exc:
-                    self.patch_preview(context)
+                    self.patch_preview(context, snapped)
                     self.patch_status(context, str(exc) + "   Adjust or Esc")
                     self.report({'WARNING'}, str(exc))
                     return {'RUNNING_MODAL'}
