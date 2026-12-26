@@ -190,6 +190,45 @@ bm.free()
 print("Concave mixed-panel replay and cancel passed")
 
 
+# Two faces share a subdivided seam. Adjacent panels alone cannot
+# distinguish its two segments or identify open boundary edges.
+bm = bmesh.new()
+layer = bm.edges.layers.int.new("segment")
+v = [bm.verts.new((x, y, 0)) for y in (0, 1) for x in (0, 1, 2)]
+mid = bm.verts.new((1, .5, 0))
+left = bm.faces.new([v[0], v[1], mid, v[4], v[3]])
+bm.faces.new([v[1], v[2], v[5], v[4], mid])
+index_mesh(bm)
+for edge in bm.edges:
+    edge[layer] = edge.index + 1
+    edge.seam = edge.index % 2 == 0
+    edge.smooth = not edge.seam
+
+
+def segment_tags(edges):
+    return {tuple(sorted(tuple(v.co) for v in e.verts)): (e[layer], e.seam, e.smooth)
+            for e in edges}
+
+
+original = segment_tags(bm.edges)
+session = RotationSession(bm, left)
+for accept in (False, True):
+    result = session.flex_patch({v[0]: v[0].co + Vector((0, 0, .1))})
+    session.show(result)
+    after = segment_tags({e for vert in result[0] for e in vert.link_edges})
+    retained = original.keys() & after.keys()
+    assert len(retained) == 6
+    assert all(original[key] == after[key] for key in retained)
+    if accept:
+        session.finish()
+        assert segment_tags(bm.edges) == after
+    else:
+        session.restore()
+        assert segment_tags(bm.edges) == original
+bm.free()
+print("Open boundaries and segmented seams passed")
+
+
 class SnapTest(SlideSnap):
     session = NS(active_index=0)
     amount_property = 'distance'

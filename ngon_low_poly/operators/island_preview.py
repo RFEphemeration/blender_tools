@@ -23,6 +23,10 @@ def attribute_layers(elements):
                  if not layer.name.startswith(('.select_', '.hide_')))
 
 
+def edge_positions(edge):
+    return frozenset(tuple(v.co) for v in edge.verts)
+
+
 def island(active):
     seen, stack = {active}, [active]
     while stack:
@@ -47,7 +51,21 @@ class IslandSession:
             raise ValueError("Selected island has a disconnected vertex fan")
         if any(e.is_manifold and not e.is_contiguous for e in self.edges):
             raise ValueError("Inconsistent winding on the selected island")
-        self.edge_sources = {frozenset(e.link_faces): e for e in self.edges if e.is_manifold}
+        self.edge_sources = {}
+        self.segment_sources = {}
+        for edge in self.edges:
+            pair = frozenset(edge.link_faces)
+            if edge.is_manifold:
+                if pair not in self.edge_sources:
+                    self.edge_sources[pair] = edge
+                    continue
+                # A subdivided seam can share the same panels along several
+                # segments. Never assign a sibling's data by iteration order.
+                previous = self.edge_sources[pair]
+                if previous is not None:
+                    self.segment_sources[pair, edge_positions(previous)] = previous
+                self.edge_sources[pair] = None
+            self.segment_sources[pair, edge_positions(edge)] = edge
         self.edge_layers = attribute_layers(bm.edges)
         self.face_layers = attribute_layers(bm.faces)
         self.elements = [*self.verts, *self.edges, *self.faces]
@@ -105,7 +123,10 @@ class IslandSession:
         sources = {face: self.source(source_index(idx))
                    for idx, face in faces.items()}
         for edge in {e for v in verts for e in v.link_edges}:
-            src = self.edge_sources.get(frozenset(sources[f] for f in edge.link_faces))
+            pair = frozenset(sources[f] for f in edge.link_faces)
+            src = self.edge_sources.get(pair)
+            if src is None and self.segment_sources and len(pair) == len(edge.link_faces):
+                src = self.segment_sources.get((pair, edge_positions(edge)))
             if src is not None:
                 for layer in self.edge_layers:
                     edge[layer] = src[layer]
