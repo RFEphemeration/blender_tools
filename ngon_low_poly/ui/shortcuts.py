@@ -81,7 +81,7 @@ class PlanarShortcut(bpy.types.Operator):
 def register():
     bpy.types.WindowManager.ngon_adaptive = bpy.props.BoolProperty(
         name="Allow Topology Changes", default=True,
-        description="Use topology-changing variants for Grab and Rotate")
+        description="Allow Grab, Rotate and Merge to split or collapse neighboring geometry")
     config = bpy.context.window_manager.keyconfigs.addon
     if config:
         km = config.keymaps.new(name='Mesh', space_type='EMPTY')

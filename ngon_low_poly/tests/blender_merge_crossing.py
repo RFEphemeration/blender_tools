@@ -13,11 +13,12 @@ assert sel == [1, 4]
 mode = 'ACTIVE' if '--active' in sys.argv else 'AVERAGE'
 normal = f.normal.copy() if mode == 'ACTIVE' else (f.normal + bm.faces[1].normal).normalized()
 rim = {v for i in sel for v in bm.faces[i].verts}
-fixed = {v: v.co.copy() for v in bm.verts if v not in rim}
+bpy.context.window_manager.ngon_adaptive = '--fixed' not in sys.argv
+before = (len(bm.verts), len(bm.edges), len(bm.faces))
 assert bpy.ops.mesh.ngon_merge(mode=mode) == {'FINISHED'}
 assert bm.faces.active.normal.dot(normal) > .99999
 assert set(bm.faces.active.verts) == rim
-assert all(v.co == point for v, point in fixed.items())
+assert (len(bm.verts), len(bm.edges), len(bm.faces)) == (before[0], before[1]-1, before[2]-1)
 index_mesh(bm)
 validate(bm, {})
 print(mode, "crossing merge passed")

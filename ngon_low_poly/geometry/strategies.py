@@ -47,24 +47,29 @@ def solve_face(session, target, distance):
                 return session.flex_patch(moves, collapse)
 
 
-def merge_selection(bm, indices, active, average, strict):
-    def edit(mesh, local_fit=False, flex=False):
-        face = merge_region(mesh, indices, active, average, strict, local_fit, flex=flex)
+def merge_selection(bm, indices, active, average, strict, adaptive):
+    def edit(mesh, strategy="fixed"):
+        face = merge_region(mesh, indices, active, average, strict, strategy=strategy)
         face.select_set(True)
         mesh.faces.active = face
+
     try:
-        commit(bm, edit)
+        return commit(bm, edit)
     except ValueError:
         if strict:
             raise
-        region = {bm.faces[i] for i in indices}
-        neighbors = {g for f in region for v in f.verts for g in v.link_faces} - region
-        if any(warped(f) for f in neighbors):
-            commit(bm, lambda m: edit(m, True), allow_existing_warp=True)
-        else:
-            # Supporting planes may push rim vertices past one another.
-            # Keep the rest of the mesh stationary and split bent panels.
-            commit(bm, lambda m: edit(m, flex=True))
+    region = {bm.faces[i] for i in indices}
+    neighbors = {g for f in region for v in f.verts for g in v.link_faces} - region
+    twisted = any(warped(f) for f in neighbors)
+    if not twisted or not adaptive:
+        try:
+            return commit(bm, lambda m: edit(m, "relax"))
+        except ValueError:
+            if not adaptive:
+                raise ValueError("Cannot merge without changing neighboring topology") from None
+    if twisted:
+        return commit(bm, lambda m: edit(m, "warped"), allow_existing_warp=True)
+    commit(bm, lambda m: edit(m, "split"))
 
 
 def solve_edge_move(drag):

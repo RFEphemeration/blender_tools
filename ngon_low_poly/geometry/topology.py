@@ -5,7 +5,7 @@ import bmesh
 from mathutils import Vector
 from .planes import Plane
 from .constraints import plane, fit, warped
-from .merge_split import fit_merge_boundary
+from .merge_split import fit_merge_boundary, relax_rim
 from .intersections import closest_intersection
 from mathutils.geometry import intersect_line_line_2d
 
@@ -131,7 +131,7 @@ def merge(bm, first, second, average, strict=False):
     return merge_faces(bm, bm.faces[first], bm.faces[second], average, strict)
 
 
-def merge_region(bm, indices, active, average, strict=False, local_fit=False, *, flex=False):
+def merge_region(bm, indices, active, average, strict=False, *, strategy="fixed"):
     """Dissolve a single disk in one pass, then fit only its surviving rim."""
     faces = [bm.faces[i] for i in indices]
     region = set(faces)
@@ -155,7 +155,7 @@ def merge_region(bm, indices, active, average, strict=False, local_fit=False, *,
             or len(vertices) - len(edges) + len(faces) != 1):
         raise ValueError("Merge needs one outer boundary without holes or pinched corners")
     pair = len(faces) == 2 and len(edges) - len(rim) == 1
-    if pair and not (local_fit or flex):
+    if pair and strategy == "fixed":
         first, second = faces
         if second.index == active:
             first, second = second, first
@@ -175,8 +175,10 @@ def merge_region(bm, indices, active, average, strict=False, local_fit=False, *,
     if len(result) != 1 or set(result[0].verts) != boundary:
         raise ValueError("Unable to form one polygon from the selection")
     face = result[0]
-    if local_fit or flex:
-        fit_merge_boundary(bm, face, target, flex=flex)
+    if strategy == "relax":
+        relax_rim(bm, face, target)
+    elif strategy in {"warped", "split"}:
+        fit_merge_boundary(bm, face, target, flex=strategy == "split")
     else:
         fit_region({face}, target, strict)
     face.normal_update()
