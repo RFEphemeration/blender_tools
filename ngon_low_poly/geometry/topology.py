@@ -37,8 +37,7 @@ def validate_patch(edges, faces, previous, planar_indices=None):
             raise ValueError("Face flipped or rotated too far")
         if len(f.verts) <= 3:
             continue
-        origin = f.verts[0].co
-        bent = any(abs((v.co-origin).dot(n)) > PLANAR for v in f.verts)
+        bent = warped(f)
         if (planar_indices is None or f.index in planar_indices) and bent:
             raise ValueError("Non-planar polygon")
         axis = max(range(3), key=lambda i: abs(n[i]))

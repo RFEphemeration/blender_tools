@@ -38,7 +38,8 @@ def warped(face):
     if len(face.verts) <= 3:
         return False
     origin = face.verts[0].co
-    return any(abs(face.normal.dot(v.co - origin)) > PLANAR for v in face.verts)
+    n = face.normal
+    return any(abs(n.dot(v.co - origin)) > PLANAR for v in face.verts)
 
 
 def affected_vertices(vertices):
