@@ -29,6 +29,7 @@ def check(slide, pixels):
         tool = type('Drag', cls.__bases__[:-1], {
             'adaptive': True, 'parallel': False, 'patch': False,
             'refresh': lambda self, context: self.bm.normal_update(),
+            'refresh_patch': lambda self, context, replaced: self.refresh(context),
             'report': lambda self, level, message: print(message)})()
         tool.bm = bm
         tool.face = tool.reference_face(bm)
