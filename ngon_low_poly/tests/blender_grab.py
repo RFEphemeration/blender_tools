@@ -117,6 +117,21 @@ rail.edges.new((a,c))
 assert view.snap_neighbor(a, Vector((0,0))) is None
 rail.free()
 print("Perspective slide and edge-on snap passed")
+
+# Local X recedes into depth. Project known offsets and recover them
+# with a perpendicular component of mouse noise.
+ctx.edit_object.matrix_world = Matrix.Rotation(-pi/4, 4, 'Y') @ Matrix.Diagonal((2., .5, 1., 1.))
+view = DragView(ctx)
+center = Vector((0, 0, 0))
+for distance in (-.15, .25, .7):
+    expected = Vector((distance, 0, 0))
+    drag = view.project(expected)[0] + Vector((0, 30))
+    assert (cursor_offset(ctx, center, drag, 'X') - expected).length < 1e-5
+past = cursor_offset(ctx, center, Vector((450, 0)), 'X')
+assert 0 < past.x < 4
+ctx.edit_object.matrix_world = Matrix.Rotation(.001, 4, 'Y')
+assert abs(cursor_offset(ctx, center, Vector((40, 0)), 'Z').z - .1) < 1e-5
+print("Perspective locks and end-on stability passed")
 # Two disjoint selections land on one continuous row. The middle edge
 # must remain unselected and the active edge must follow the slide.
 from ngon_low_poly.geometry.grab import commit_grab

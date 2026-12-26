@@ -9,7 +9,9 @@ class DragView:
         if not region or region.type != 'WINDOW':
             region = next(r for r in context.area.regions if r.type == 'WINDOW')
         view = context.region_data or context.space_data.region_3d
-        self.matrix = view.perspective_matrix @ context.edit_object.matrix_world
+        self.world = context.edit_object.matrix_world
+        self.projection = view.perspective_matrix
+        self.matrix = self.projection @ self.world
         self.size = Vector((region.width/2, region.height/2))
 
     def project(self, point):
@@ -70,10 +72,18 @@ def cursor_offset(context, center, delta, lock=None):
         # Derivative of the projected local axis, in pixels per local unit.
         ray = (direction.xy - clip.xy * (direction.w/clip.w)) / clip.w
         ray = Vector((ray.x*size.x, ray.y*size.y))
-        if ray.length > 1e-4:
-            return axis * (delta.dot(ray)/ray.length_squared)
-        scale = max(matrix[0].xyz.length*size.x, matrix[1].xyz.length*size.y, 1e-6)
-        return axis * (delta.x * abs(clip.w) / scale)
+        world_scale = (projection.world.to_3x3() @ axis).length
+        pixel_scale = max(projection.projection[i].xyz.length * size[i] for i in (0, 1))
+        reference = max(world_scale * pixel_scale / abs(clip.w), 1e-6)
+        if ray.length < .02 * reference:
+            # An almost end-on axis amplifies noise. Fall back to the
+            # horizontal drag convention at the current viewing depth.
+            return axis * (delta.x / reference)
+        linear = delta.dot(ray) / ray.length_squared
+        # Projecting a displacement t divides by w + t*dw. Invert that
+        # relation, bounding magnification near the vanishing point so
+        # crossing it cannot reverse the direction of the gesture.
+        return axis * (linear / max(.25, 1 - linear * direction.w / clip.w))
     clip.x += delta.x * clip.w / size.x
     clip.y += delta.y * clip.w / size.y
     point = matrix.inverted_safe() @ clip
