@@ -10,7 +10,6 @@ from ..geometry.slide import clip_slide
 from .common import selected
 from .island_preview import TransformSession, IslandPreview, SlideSnap
 from ..geometry.constraints import rotation_limit
-from ..geometry.patch import rebuild
 from ..geometry.limits import CONTACT
 from ..geometry.planes import dot
 from ..geometry.solid import ConvexSolid
@@ -45,7 +44,7 @@ class RotationSession(TransformSession):
             points, faces = clip_slide(self.faces, active.verts, target, 0)
         else:
             points, faces = (self.solid.cut(target) if self.solid else
-                             rebuild(self.faces, self.planes, target))
+                             self.layout.rebuild(self.planes, target))
         return self.build(points, faces, target)
 
     def generate(self, target, distance=None):
@@ -53,7 +52,7 @@ class RotationSession(TransformSession):
 
     def rebuild_rotation(self, target, *, alternate=None):
         points, faces = (self.solid.cut(target) if self.solid else
-                         rebuild(self.faces, self.planes, target, alternate=alternate))
+                         self.layout.rebuild(self.planes, target, alternate=alternate))
         # A split creates corners without a one-to-one source. Measure
         # new corners from the closest original vertex on the moving face.
         if 0 not in faces:

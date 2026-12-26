@@ -13,7 +13,6 @@ from ..geometry.limits import CONTACT
 from ..geometry.planes import Plane, dot
 from ..geometry.strategies import solve_edge_move
 from ..geometry.slide import clip_slide
-from ..geometry.patch import rebuild
 from ..geometry.solid import ConvexSolid
 from ..geometry.topology import commit
 
@@ -84,9 +83,9 @@ class EdgeSession(TransformSession):
                 points, faces = self.sweep(targets)
                 return self.build_edge(points, faces, planes, limit)
             except ValueError:
-                points, faces = rebuild(self.faces, planes, planes[first], self.second)
+                points, faces = self.layout.rebuild(planes, planes[first], self.second)
         else:
-            points, faces = rebuild(self.faces, planes, planes[first], self.second)
+            points, faces = self.layout.rebuild(planes, planes[first], self.second)
         return self.build_edge(points, faces, planes, limit)
 
     def build_edge(self, points, faces, planes, limit):

@@ -1,10 +1,12 @@
 """Reversible display of a replacement mesh island."""
+from functools import cached_property
 import bmesh
 from mathutils.kdtree import KDTree
 from . import gesture
 from ..geometry.topology import activate_face
 from ..geometry.contacts import SlideContacts
 from ..geometry.local_patch import LocalPatch
+from ..geometry.patch import CornerLayout
 from ..geometry.limits import PLANAR
 from ..geometry.solid import supports_island
 from ..geometry.replacement import discard, source_index, supported_replacement
@@ -141,6 +143,10 @@ class TransformSession(IslandSession):
             and supports_island(self.supports, self.verts, PLANAR)
         )
         self.patch = LocalPatch(bm, self.faces, self.verts, self.planes, self.warped)
+
+    @cached_property
+    def layout(self):
+        return CornerLayout(self.faces)
 
     def flex_patch(self, moves, collapse=None):
         return self.stage(self.patch.propose(moves, collapse))

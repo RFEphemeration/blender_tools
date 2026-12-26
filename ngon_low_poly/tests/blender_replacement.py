@@ -81,6 +81,40 @@ bm.free()
 print("Replacement staging, fragment supports and rollback passed")
 
 
+# An inset dent with a triangulated underside forces the general solver.
+bm = bmesh.new()
+bmesh.ops.create_cube(bm, size=2)
+bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=15, use_grid_fill=True)
+index_mesh(bm)
+panel = min(bm.faces, key=lambda f: (f.calc_center_median() - Vector((0, 0, 1))).length)
+bmesh.ops.inset_individual(bm, faces=[panel], thickness=.02, depth=-.025)
+bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if f.normal.z < -.5])
+index_mesh(bm)
+panel.select_set(True)
+bm.faces.active = panel
+bm.select_history.add(panel)
+original = snapshot(bm)
+session = RotationSession(bm, panel)
+assert not session.convex
+layout = session.layout
+for angle in (.01, -.02, .015, .01):
+    target = session.planes[panel].rotated((1, .4, 0), panel.calc_center_median(), angle)
+    points, loops = layout.rebuild(session.planes, target)
+    result = session.generate(target)
+    session.show(result)
+    assert session.layout is layout
+    assert all(e.is_manifold for v in result[0] for e in v.link_edges)
+    assert set(result[1]) == set(loops)
+    for i, ring in loops.items():
+        assert [tuple(v.co) for v in result[1][i].verts] == [tuple(Vector(points[j])) for j in ring]
+    loops[0].clear()
+    assert layout.rings[0]
+session.restore()
+assert snapshot(bm) == original
+bm.free()
+print("Concave mixed-panel replay and cancel passed")
+
+
 class SnapTest(SlideSnap):
     session = NS(active_index=0)
     amount_property = 'distance'

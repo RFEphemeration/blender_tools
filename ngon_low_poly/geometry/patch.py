@@ -112,28 +112,48 @@ def chain(children, incoming, outgoing):
     return path
 
 
-def rebuild(faces, planes, target, secondary=None, *, alternate=None):
-    active = faces[0]
-    points, groups, loops = [], {}, {}
-    for index, face in enumerate(faces):
-        ids = []
-        for loop in face.loops:
-            v = loop.vert
-            if v not in groups:
-                if active in v.link_faces:
-                    corners = corner_points(v, active, target, planes)
-                    if v == alternate:
-                        corners = alternate_split(v, active, target, planes, corners)
-                elif secondary is not None and secondary in v.link_faces:
-                    corners = corner_points(v, secondary, planes[secondary], planes)
-                else:
-                    corners = [(tuple(v.co), set(v.link_faces))]
-                groups[v] = {}
-                for co, incident in corners:
-                    groups[v][len(points)] = incident
-                    points.append(co)
-            ids.extend(chain(groups[v], set(loop.link_loop_prev.edge.link_faces),
-                             set(loop.edge.link_faces)))
-        loops[index] = ids
-    resolve_rim(faces, planes, target, groups, points, loops, secondary)
-    return points, loops
+class CornerLayout:
+    """Original island connectivity, shared by all samples of one drag."""
+
+    def __init__(self, faces):
+        self.faces = faces
+        self.face_ids = {f: i for i, f in enumerate(faces)}
+        self.ids = {}
+        self.rings = {}
+        for i, face in enumerate(faces):
+            self.rings[i] = tuple(self.ids.setdefault(v, len(self.ids)) for v in face.verts)
+        self.points = [tuple(v.co) for v in self.ids]
+        self.groups = {v: (i,) for v, i in self.ids.items()}
+
+    def rebuild(self, planes, target, secondary=None, *, alternate=None):
+        active = self.faces[0]
+        points = self.points.copy()
+        groups = self.groups.copy()
+        loops = {i: list(ring) for i, ring in self.rings.items()}
+        moving = dict.fromkeys(active.verts, active)
+        if secondary is not None:
+            for v in secondary.verts:
+                moving.setdefault(v, secondary)
+        for v, face in moving.items():
+            support = target if face == active else planes[face]
+            corners = corner_points(v, face, support, planes)
+            if v == alternate:
+                corners = alternate_split(v, active, target, planes, corners)
+            # Keep the original point slot. Only new children need extra
+            # storage and only their incident rings need a fan traversal.
+            first = self.ids[v]
+            points[first] = corners[0][0]
+            if len(corners) == 1:
+                continue
+            children = {first: corners[0][1]}
+            for co, incident in corners[1:]:
+                children[len(points)] = incident
+                points.append(co)
+            groups[v] = children
+            for loop in v.link_loops:
+                ring = loops[self.face_ids[loop.face]]
+                i = ring.index(first)
+                ring[i:i+1] = chain(children, set(loop.link_loop_prev.edge.link_faces),
+                                    set(loop.edge.link_faces))
+        resolve_rim(self.faces, planes, target, groups, points, loops, secondary)
+        return points, loops
