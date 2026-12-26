@@ -54,6 +54,21 @@ assert not tool.number_text and tool.distance > .001
 cap = bm.faces.active
 send('MOUSEMOVE', 100)
 assert cap.is_valid and bm.faces.active == cap
+# Once a convex cap is beyond all fixed supports, further overshoot
+# cannot expose more geometry. Ctrl and backtracking still re-evaluate.
+send('MOUSEMOVE', 600)
+assert tool.limited and 0 < tool.distance <= tool.outward
+boundary = tool.distance
+cap = bm.faces.active
+for x in (650, 850, 720):
+    send('MOUSEMOVE', x)
+    assert tool.distance == boundary and cap.is_valid and bm.faces.active == cap
+send('MOUSEMOVE', 1)
+assert not tool.limited and not tool.showing_limit and tool.distance < boundary
+send('MOUSEMOVE', 640)
+assert tool.showing_limit
+send('LEFT_CTRL', 640)
+assert not tool.showing_limit
 assert send('ESC') == {'CANCELLED'}
 index_mesh(bm)
 assert len(bm.faces) == 320 and face.select and bm.faces.active == face

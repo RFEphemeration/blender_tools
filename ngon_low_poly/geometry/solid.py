@@ -142,6 +142,17 @@ class ConvexSolid:
         self.eps = tolerance
         self.lines = list(boundary_lines(fixed, tolerance, pairs))
 
+    def support_offset(self, normal):
+        """Furthest fixed corner, or infinity if removing the cap opens a ray."""
+        far = -inf
+        for p, direction, (low, high) in self.lines:
+            slope = dot(normal, direction)
+            t = high if slope >= 0 else low
+            if not isfinite(t):
+                return inf
+            far = max(far, dot(normal, p) + t * slope)
+        return far if isfinite(far) else inf
+
     def cut(self, target):
         try:
             return self._cut(target)

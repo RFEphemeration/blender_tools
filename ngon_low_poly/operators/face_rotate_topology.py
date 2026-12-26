@@ -99,10 +99,8 @@ class FaceRotateTopology(IslandPreview, FaceRotationDrag, bpy.types.Operator):
         return self.session.generate(self.target(self.face))
 
 
-class FaceTranslateTopology(SlideSnap, IslandPreview, TranslationDrag, bpy.types.Operator):
+class AdaptiveTranslationDrag(SlideSnap, IslandPreview, TranslationDrag):
     hint = "Move left/right   Ctrl: snap to vertex   "
-    bl_idname = "mesh.ngon_translate_topology"
-    bl_label = "Translate Face with Topology Changes"
 
     def apply_edit(self, bm):
         face, = selected(bm, 1)
@@ -114,9 +112,47 @@ class FaceTranslateTopology(SlideSnap, IslandPreview, TranslationDrag, bpy.types
         self.session = RotationSession(self.bm, self.face)
         TranslationDrag.begin_drag(self, context)
         n, d = self.session.planes[self.face]
+        solid = self.session.solid
+        self.outward = solid.support_offset(n) - d if solid else float("inf")
+        self.showing_limit = False
         self.contacts = [(dot(n, v.co)-d, v.co.copy()) for v in self.session.verts
                          if v not in self.face.verts]
         self.contacts.extend((dot(n, p)-d, p) for p in rim_contacts(self.face, self.session.planes))
 
+    def beyond_support(self):
+        return (self.outward > CONTACT and self.distance > self.outward + CONTACT
+                and not getattr(self, 'snap_requested', False))
+
+    def preview(self, context):
+        # A parallel cap beyond every fixed corner cannot intersect the
+        # remaining solid. Reuse only a validated, currently visible cap.
+        beyond = self.beyond_support()
+        if beyond and self.showing_limit:
+            self.distance = self.limit_distance
+            self.limited, self.snapped, self.error = True, False, ""
+            self.status(context)
+            return
+        self.showing_limit = False
+        super().preview(context)
+        if beyond and self.limited and self.distance > 0 and not self.error:
+            self.limit_distance = self.distance
+            self.showing_limit = True
+
+    def resolve_amount(self):
+        requested = self.distance
+        if self.beyond_support():
+            # Stay one weld tolerance inside contact. Ill-conditioned
+            # slivers still use the normal validated bracket search.
+            if self.try_amount(self.outward - CONTACT):
+                self.limited, self.snapped, self.error = True, False, ""
+                return
+            self.distance = requested
+        super().resolve_amount()
+
     def generate_preview(self):
         return self.session.translate(self.distance)
+
+
+class FaceTranslateTopology(AdaptiveTranslationDrag, bpy.types.Operator):
+    bl_idname = "mesh.ngon_translate_topology"
+    bl_label = "Translate Face with Topology Changes"
