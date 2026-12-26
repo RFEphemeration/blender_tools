@@ -204,4 +204,18 @@ for distance in (.01, .1, 1., 10.):
     assert v.co == start and v.select
 detail.free()
 print("Subpixel bevel limits passed")
+# Only count the moved corner's incident panels in a retained-move warning.
+bm, _ = cube()
+ops.select_all(action='SELECT')
+ops.subdivide(number_cuts=1)
+ops.select_all(action='DESELECT')
+max(bm.verts, key=lambda v: sum(v.co)).select_set(True)
+min(bm.verts, key=lambda v: sum(v.co)).co.z += .02
+index_mesh(bm)
+notices = []
+grab.report = lambda severity, message: notices.append((severity, message))
+grab.offset = Vector((.1, .05, .12))
+grab.apply_edit(bm)
+assert notices == [({'WARNING'}, 'Free move kept. 3 connected faces are non-planar')], notices
+print('Local residual warp warning passed')
 addon.unregister()

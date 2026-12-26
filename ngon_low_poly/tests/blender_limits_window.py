@@ -280,6 +280,44 @@ def scenario():
     yield
     assert state() == result
     print('Free limit cancel, confirm, undo and redo passed', flush=True)
+    # A fixed-topology grab may be geometrically valid with residual warp.
+    # The warning must leave one normal Blender undo step.
+    from ngon_low_poly.geometry.constraints import warped
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add()
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='VERT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.mesh.subdivide(number_cuts=1)
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bm = mesh()
+        corner = max(bm.verts, key=lambda v: sum(v.co))
+        corner.select_set(True)
+        bm.select_history.add(corner)
+        min(bm.verts, key=lambda v: sum(v.co)).co.z += .02
+        bm.normal_update()
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        bpy.ops.ed.undo_push(message='Warped opposite corner')
+    yield
+    initial = state()
+    existing = sum(warped(f) for f in mesh().faces)
+    assert existing > 0
+    with override():
+        assert bpy.ops.mesh.ngon_move_vertex('EXEC_DEFAULT', True, grab_mode='FREE',
+                                             offset=(.1,.05,.12)) == {'FINISHED'}
+    yield
+    result = state()
+    assert sum(warped(f) for f in mesh().faces) == existing + 3
+    with override():
+        bpy.ops.ed.undo()
+    yield
+    assert state() == initial
+    with override():
+        bpy.ops.ed.redo()
+    yield
+    assert state() == result
+    print('Warp warning undo and redo passed', flush=True)
     print('Window limits test passed', flush=True)
 
 

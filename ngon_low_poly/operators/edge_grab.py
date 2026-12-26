@@ -5,7 +5,8 @@ from .projection import DragView, cursor_offset
 from mathutils import Vector
 from . import gesture
 from .common import check_mesh
-from ..geometry.grab import bounded_free_offset, commit_grab, rails
+from ..geometry.constraints import warped
+from ..geometry.grab import bounded_free_offset, commit_grab, grab_selection, rails
 from ..geometry.topology import index_mesh
 from ..geometry.transfer import replace_mesh
 
@@ -218,7 +219,11 @@ class EdgeGrab:
         if not commit_grab(bm, mode, self.offset, amount, self.adaptive,
                            vertex=self.vertex, weld=getattr(self, 'weld', False)):
             label = "Slide" if mode == 'SLIDE' else "Free move"
-            self.report({'WARNING'}, label + " kept. Some connected faces could not be flattened")
+            _, _, faces = grab_selection(bm, self.vertex)
+            count = sum(warped(f) for f in faces)
+            if count:
+                detail = "1 connected face is" if count == 1 else f"{count} connected faces are"
+                self.report({'WARNING'}, f"{label} kept. {detail} non-planar")
 
     def cancel(self, context):
         if not getattr(self, 'patch', False):
