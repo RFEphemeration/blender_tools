@@ -194,7 +194,10 @@ def test_drag(cls):
     tool.modal(ctx, event('MOUSEMOVE', 60))
     if cls.bl_idname == 'mesh.ngon_rotate':
         assert bm.faces.active.normal.y < -.2
+        previous = bm.faces.active.normal.copy()
         tool.modal(ctx, event('MOUSEMOVE', 60, True))
+        assert (previous - bm.faces.active.normal).length < 1e-6
+        tool.modal(ctx, event('MOUSEMOVE', -480, True))
         assert -.04 < bm.faces.active.normal.y < -.01
         tool.modal(ctx, event('X', 60))
         tool.modal(ctx, event('MOUSEMOVE', -300))

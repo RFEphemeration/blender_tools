@@ -3,12 +3,11 @@ from itertools import combinations
 import bpy
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
-from .interactive import PlaneDrag
+from .interactive import FaceLocalFit, PlaneDrag
 from .common import selected
 from ..geometry.limits import contact_radius, PLANAR
 from ..geometry.planes import Plane
 from ..geometry.constraints import plane, rotation_limit
-from .interactive import FaceLocalFit
 
 
 class RotationDrag(PlaneDrag):
@@ -47,12 +46,16 @@ class RotationDrag(PlaneDrag):
         # Normal directions transform by inverse transpose, so the reverse
         # map from view space to object space uses the transpose.
         self.to_local = (view.view_matrix @ world).to_3x3().transposed()
+        self.tilt_mouse = self.origin.copy()
         self.last_x = int(self.origin.x)
         context.window.cursor_warp(self.last_x, int(self.origin.y))
 
     def handle_motion(self, event):
         if event.type in {'X', 'Y', 'Z', 'D'} and event.value == 'PRESS':
-            self.axis_name = event.type
+            if getattr(event, 'is_repeat', False):
+                return False
+            self.axis_name = 'D' if self.axis_name == event.type else event.type
+            self.tilt_mouse = Vector((event.mouse_x, event.mouse_y))
             self.last_x = event.mouse_x
             if self.axis_name != 'D':
                 self.axis = tuple(float(k == self.axis_name) for k in "XYZ")
@@ -60,13 +63,19 @@ class RotationDrag(PlaneDrag):
                 return True
         elif self.axis_name != 'D':
             return PlaneDrag.handle_motion(self, event)
-        elif event.type not in {'MOUSEMOVE', 'LEFT_SHIFT', 'RIGHT_SHIFT'}:
+        elif event.type != 'MOUSEMOVE':
             return False
 
-        delta = Vector((event.mouse_x, event.mouse_y)) - self.origin
+        # Shift changes the gain of subsequent motion, even across a
+        # lock toggle. Scaling the entire radius makes the face jump.
+        mouse = Vector((event.mouse_x, event.mouse_y))
+        if event.shift:
+            self.origin += .9 * (mouse - self.tilt_mouse)
+        self.tilt_mouse = mouse
+        delta = mouse - self.origin
         direction = self.to_local @ delta.to_3d()
         axis = self.tilt_vector().cross(direction)
-        self.pixels = delta.length * (0.1 if event.shift else 1.0)
+        self.pixels = delta.length
         if axis.length <= 1e-6 * direction.length:
             self.pixels = 0.0
         else:

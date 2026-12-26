@@ -113,6 +113,19 @@ for cls in addon.classes:
     for v in tool.face.verts:
         v.co.x += .25
     assert tilt(220, -1) == first
+    tilt(0, 110)
+    before = tool.angle
+    assert not tool.handle_motion(NS(type='LEFT_SHIFT', value='PRESS'))
+    assert tool.angle == before
+    tool.handle_motion(NS(type='MOUSEMOVE', mouse_x=0, mouse_y=130, shift=True))
+    assert abs(tool.angle - atan(112/220)) < 1e-6
+    tilt(0, 130)
+    assert abs(tool.angle - atan(112/220)) < 1e-6
+    key = NS(type='Y', value='PRESS', mouse_x=0, mouse_y=130, shift=False)
+    tool.handle_motion(key)
+    assert tool.axis_name == 'Y'
+    tool.handle_motion(key)
+    assert tool.axis_name == 'D' and abs(tool.angle - atan(112/220)) < 1e-6
     bm.free()
     print(cls.bl_idname, 'stable tilt passed')
 addon.unregister()

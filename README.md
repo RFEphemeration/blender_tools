@@ -87,7 +87,8 @@ of selected vertices. Press M to switch modes.
   Moving farther increases the angle (45° at 220 pixels). Returning to the
   center restores the original plane. No button needs to stay down.
 - Press X, Y or Z to rotate around a local axis using horizontal motion.
-  Press D to return to dynamic tilt. Hold Shift for fine control.
+  Repeat the axis key or press D to return to dynamic tilt. Shift slows
+  subsequent movement without changing the current angle.
 - Left-click or Enter confirms. Esc or right-click restores the original
   geometry. If a drag fails validation, the preview searches between zero
   and the requested offset or angle for the furthest valid edit. The header
