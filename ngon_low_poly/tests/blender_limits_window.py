@@ -232,6 +232,54 @@ def scenario():
     yield
     assert len(mesh().verts) == 7
     print('Translate snapped through three simultaneous vertex contacts', flush=True)
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add()
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='VERT')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bm = mesh()
+        corner = max(bm.verts, key=lambda v: sum(v.co))
+        corner.select_set(True)
+        bm.select_history.add(corner)
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        bpy.ops.ed.undo_push(message='Free grab corner')
+    yield
+    initial = state()
+    dx = -round(4.5 * view.perspective_matrix[0][0] * region.width / 2)
+    for action in ('ESC', 'LEFTMOUSE'):
+        send('MOUSEMOVE')
+        yield
+        with override():
+            assert bpy.ops.mesh.ngon_move_vertex_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+        yield
+        for key in ('G', 'G', 'X'):
+            send(key)
+            send(key, value='RELEASE')
+            yield
+        send('MOUSEMOVE', dx)
+        yield
+        assert next(v.co.x for v in mesh().verts if v.select) < -2
+        send('LEFTMOUSE', dx)
+        send('LEFTMOUSE', dx, value='RELEASE')
+        yield
+        x = next(v.co.x for v in mesh().verts if v.select)
+        assert -1 < x < -.99, x
+        send(action, dx)
+        yield
+        if action == 'ESC':
+            assert state() == initial
+    result = state()
+    assert result != initial
+    with override():
+        bpy.ops.ed.undo()
+    yield
+    assert state() == initial
+    with override():
+        bpy.ops.ed.redo()
+    yield
+    assert state() == result
+    print('Free limit cancel, confirm, undo and redo passed', flush=True)
     print('Window limits test passed', flush=True)
 
 
