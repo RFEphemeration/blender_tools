@@ -128,4 +128,38 @@ for cls in addon.classes:
     assert tool.axis_name == 'D' and abs(tool.angle - atan(112/220)) < 1e-6
     bm.free()
     print(cls.bl_idname, 'stable tilt passed')
+# Drag a single corner beyond the opposite end of its vertical edge.
+bpy.ops.mesh.primitive_cube_add()
+bpy.ops.object.mode_set(mode='EDIT')
+ops.select_mode(type='VERT')
+ops.select_all(action='DESELECT')
+obj = bpy.context.edit_object
+bm = bmesh.from_edit_mesh(obj.data)
+index_mesh(bm)
+bm.faces.active = max(bm.faces, key=lambda f: f.normal.z)
+bm.faces.active.verts[0].select_set(True)
+messages = []
+ctx = NS(area=NS(type='VIEW_3D', header_text_set=messages.append,
+                 tag_redraw=lambda: None), window_manager=wm, edit_object=obj)
+cls = addon.operators.vertex_slide.VertexSlide
+for confirm in (False, True):
+    tool = type('Slide', cls.__bases__[:-1], {'distance': 0., 'apply_edit': cls.apply_edit})()
+    assert tool.invoke(ctx, start) == {'RUNNING_MODAL'}
+    def drag(x):
+        tool.modal(ctx, NS(type='MOUSEMOVE', mouse_x=x, shift=False))
+    drag(-250)
+    assert tool.preview_valid and -2 < tool.distance < -1.99, messages[-1]
+    assert '(limit)' in messages[-1]
+    drag(-50)
+    assert abs(tool.distance + .5) < 1e-6
+    assert '(limit)' not in messages[-1]
+    drag(0)
+    assert len(bm.faces) == 6 and all(abs(v.co.z) == 1 for v in bm.verts)
+    drag(-250)
+    key = 'RET' if confirm else 'ESC'
+    result = tool.modal(ctx, NS(type=key, value='PRESS'))
+    assert result == ({'FINISHED'} if confirm else {'CANCELLED'})
+    assert len(bm.faces) == (7 if confirm else 6)
+    assert sum(v.select for v in bm.verts) == 1
+print("Corner slide clamp, backtrack, cancel and confirm passed")
 addon.unregister()

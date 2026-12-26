@@ -6,7 +6,7 @@ from mathutils import Vector
 from . import gesture
 from .interactive import FaceLocalFit, PlaneDrag
 from .common import selected
-from ..geometry.limits import contact_radius, PLANAR
+from ..geometry.limits import contact_radius, last_valid, PLANAR
 from ..geometry.planes import Plane
 from ..geometry.constraints import plane, rotation_limit
 
@@ -186,13 +186,7 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
             return
         # Stop at the next constraint, never restart at zero around the
         # shifted pivot. That would change the original face's position.
-        good, bad = first, requested
-        for _ in range(20):
-            mid = (good + bad) / 2
-            if pinned(mid):
-                good = mid
-            else:
-                bad = mid
+        good = last_valid(requested, pinned, start=first, steps=20)
         if good == first or not pinned(good):
             self.anchor = None
             self.try_amount(first)

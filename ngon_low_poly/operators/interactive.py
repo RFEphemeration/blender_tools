@@ -3,6 +3,7 @@ import bmesh
 from . import gesture
 from .common import MeshEdit, selected, check_mesh, change_plane
 from ..geometry.constraints import affected_vertices, fit, warped, local_face_moves
+from ..geometry.limits import last_valid
 from ..geometry.topology import index_mesh, validate_patch
 
 
@@ -129,13 +130,7 @@ class PlaneDrag(MeshEdit):
         self.limited = not self.try_amount(requested)
         self.error = ""
         if self.limited:
-            valid, invalid = 0.0, requested
-            for _ in range(24):
-                probe = (valid + invalid) * 0.5
-                if self.try_amount(probe):
-                    valid = probe
-                else:
-                    invalid = probe
+            valid = last_valid(requested, self.try_amount)
             self.try_amount(valid)
             if not valid:
                 self.error = "No valid movement in this direction"

@@ -1,6 +1,7 @@
 import bmesh
 import bpy
 from . import gesture
+from ..geometry.limits import last_valid
 from ..geometry.topology import commit, index_mesh
 from ..geometry.transfer import replace_mesh
 
@@ -30,7 +31,7 @@ class MeshEdit:
         self.preview_error = ""
         self.preview_changed = False
         if hasattr(self, 'distance'):
-            self.start_x = event.mouse_x
+            self.requested_distance = 0.0
             self.last_x = event.mouse_x
             self.distance = 0
             if hasattr(self, 'mode'):
@@ -43,28 +44,71 @@ class MeshEdit:
         self.update_preview(context)
         return context.window_manager.invoke_props_dialog(self, width=360)
 
-    def update_preview(self, context):
+    def preview_trial(self):
         trial = self.snapshot.copy()
-        self.preview_valid = False
-        self.preview_error = ""
         try:
             index_mesh(trial)
-            drag = hasattr(self, 'distance')
-            if not drag or self.distance or getattr(self, 'mode', '') == 'MERGE':
-                self.apply_edit(trial)
-                self.preview_valid = True
-            replace_mesh(self.live, trial)
-            self.preview_changed = True
-        except (ValueError, RuntimeError) as exc:
-            self.preview_error = str(exc)
-            if self.preview_changed:
-                replace_mesh(self.live, self.snapshot)
-                self.preview_changed = False
-        finally:
+            self.apply_edit(trial)
+            return trial
+        except Exception:
             trial.free()
+            raise
+
+    def bounded_trial(self):
+        # The retained trial is already validated. Do not replay an edit
+        # on the live mesh while searching for the contact.
+        best = None
+
+        def accepts(value):
+            nonlocal best
+            self.distance = value
+            try:
+                trial = self.preview_trial()
+            except (ValueError, RuntimeError):
+                return False
+            if best is not None:
+                best.free()
+            best = trial
+            return True
+
+        try:
+            self.distance = last_valid(self.distance, accepts, steps=14)
+            return best
+        except Exception:
+            if best is not None:
+                best.free()
+            raise
+
+    def update_preview(self, context):
+        self.preview_valid = False
+        self.preview_error = ""
+        drag = hasattr(self, 'distance')
+        scalar = drag and getattr(self, 'mode', '') != 'MERGE'
+        limited = False
+        trial = None
+        if not scalar or self.distance:
+            try:
+                trial = self.preview_trial()
+            except (ValueError, RuntimeError) as exc:
+                if scalar:
+                    trial = self.bounded_trial()
+                    limited = trial is not None
+                if trial is None:
+                    self.preview_error = str(exc)
+        if trial is not None:
+            try:
+                replace_mesh(self.live, trial)
+                self.preview_changed = self.preview_valid = True
+            finally:
+                trial.free()
+        elif self.preview_changed:
+            replace_mesh(self.live, self.snapshot)
+            self.preview_changed = False
         bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=True)
-        if hasattr(self, 'distance'):
+        if drag:
             label = self.preview_error or f"Offset {self.distance:+.5g}"
+            if limited:
+                label += " (limit)"
             if hasattr(self, 'mode'):
                 label = f"{self.mode}   M: switch mode   {label}"
             context.area.header_text_set(label + "   " + gesture.HINT)
@@ -103,7 +147,8 @@ class MeshEdit:
         if event.type in gesture.CANCEL:
             return self.finish_preview(context, False)
         if event.type == 'MOUSEMOVE' and getattr(self, 'mode', '') != 'MERGE':
-            self.distance += (event.mouse_x-self.last_x)*self.drag_scale*gesture.gain(event)
+            self.requested_distance += (event.mouse_x-self.last_x)*self.drag_scale*gesture.gain(event)
+            self.distance = self.requested_distance
             self.last_x = event.mouse_x
             self.update_preview(context)
         elif gesture.pressed(event):
