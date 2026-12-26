@@ -108,6 +108,7 @@ ctx.edit_object = bpy.context.edit_object
 grab = EdgeGrab()
 grab.bm, grab.vertex, grab.adaptive = bm, True, False
 grab.refresh = lambda context: bm.normal_update()
+grab.refresh_patch = lambda context, replaced: grab.refresh(context)
 grab.start_patch(ctx, NS(mouse_x=0, mouse_y=0), 'FREE')
 grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=-2000, mouse_y=0, shift=False))
 for key in ('LEFTMOUSE', 'RET'):
@@ -236,4 +237,28 @@ assert grab.patch_error and grab.modal(ctx, NS(type='RET', value='PRESS')) == {'
 assert grab.modal(ctx, NS(type='ESC')) == {'CANCELLED'}
 assert all(point.co == start for point, start in grab.coords.items())
 print('Typed edge factor and endpoint guard passed')
+# Compare the local coordinate-only preview to Blender's full normal pass.
+for vertex in (True, False):
+    bm, _ = cube()
+    ops.select_all(action='SELECT')
+    ops.subdivide(number_cuts=10)
+    ops.select_all(action='DESELECT')
+    corner = max(bm.verts, key=lambda v: sum(v.co))
+    item = corner if vertex else next(iter(corner.link_edges))
+    item.select_set(True)
+    ctx.edit_object = bpy.context.edit_object
+    ctx.area.tag_redraw = lambda: None
+    tool = EdgeGrab()
+    tool.bm, tool.mesh = bm, ctx.edit_object.data
+    tool.adaptive, tool.vertex = True, vertex
+    tool.start_patch(ctx, NS(mouse_x=0, mouse_y=0), 'FREE')
+    assert len(tool.patch_vertices) * 8 <= len(bm.verts)
+    for dx in (8, -4, 0):
+        tool.delta.x = dx
+        tool.patch_preview(ctx)
+        normals = {element: element.normal.copy() for element in (*bm.verts, *bm.faces)}
+        bm.normal_update()
+        assert max((element.normal - n).length for element, n in normals.items()) < 1e-5
+    assert all(v.co == start for v, start in tool.coords.items())
+print('Local edge and vertex preview normals passed')
 addon.unregister()

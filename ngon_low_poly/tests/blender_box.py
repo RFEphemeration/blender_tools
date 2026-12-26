@@ -89,6 +89,7 @@ def check_limit(trial, vertex, delta):
     op = EdgeGrab()
     op.adaptive, op.vertex, op.bm = True, vertex, trial
     op.refresh = lambda context: trial.normal_update()
+    op.refresh_patch = lambda context, replaced: op.refresh(context)
     before = [(v.co.copy(), v.select) for v in trial.verts]
     for key in ('ESC', 'RET'):
         op.start_patch(context, NS(mouse_x=0, mouse_y=0), 'FREE')

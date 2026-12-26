@@ -97,6 +97,8 @@ class EdgeGrab:
                     {v for e in self.edges_selected for v in e.verts})
         self.coords = {v: v.co.copy() for v in vertices}
         self.directions = {v: v.normal.copy() for v in self.coords}
+        self.patch_faces = {f for v in self.coords for f in v.link_faces}
+        self.patch_vertices = {v for f in self.patch_faces for v in f.verts}
         scale_edges = vertices[0].link_edges if self.vertex else self.edges_selected
         self.units_per_pixel = sum(e.calc_length() for e in scale_edges)/len(scale_edges)/200
 
@@ -137,13 +139,26 @@ class EdgeGrab:
                 self.limit_snapshot.free()
                 self.limit_snapshot = None
             self.capture_patch()
-            return
+            return True
         for v, p in self.coords.items():
             v.co = p
-        self.bm.normal_update()
+        return False
+
+    def refresh_patch(self, context, replaced):
+        # Only coordinates change while dragging. Each incident face affects
+        # the normals of all its vertices, including stationary neighbors.
+        if len(self.patch_vertices) * 8 > len(self.bm.verts):
+            self.bm.normal_update()
+        else:
+            for face in self.patch_faces:
+                face.normal_update()
+            for vertex in self.patch_vertices:
+                vertex.normal_update()
+        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=replaced)
+        context.area.tag_redraw()
 
     def patch_preview(self, context, snap=False):
-        self.reset_patch()
+        replaced = self.reset_patch()
         self.patch_error = ""
         self.weld = False
         try:
@@ -153,7 +168,7 @@ class EdgeGrab:
             self.place_patch(context, snap and value is None, value)
         except ValueError as exc:
             self.patch_error = str(exc)
-        self.refresh(context)
+        self.refresh_patch(context, replaced)
         self.patch_status(context)
 
     def place_patch(self, context, snap, value):
