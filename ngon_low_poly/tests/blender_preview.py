@@ -14,7 +14,7 @@ from ngon_low_poly.geometry.topology import index_mesh
 addon.register()
 ops = bpy.ops.mesh
 area = NS(type='VIEW_3D', header_text_set=lambda text: None, tag_redraw=lambda: None)
-wm = NS(ngon_adaptive=True, invoke_props_dialog=lambda op, width: {'RUNNING_MODAL'},
+wm = NS(ngon_adaptive=True, invoke_props_dialog=lambda op, width=300: {'RUNNING_MODAL'},
         modal_handler_add=lambda op: None)
 start = NS(ctrl=False, mouse_x=0)
 for cls in addon.classes:
@@ -87,6 +87,27 @@ for cls in addon.classes:
         else:
             tool.cancel(ctx)
             assert state() == before, name
+    if name == 'mesh.vertex_rip_merge_keep_normals':
+        ops.select_all(action='DESELECT')
+        pair = sorted(bm.verts, key=lambda v: -v.co.z)[:2]
+        for v in sorted(pair, key=lambda v: -v.co.xy.length):
+            v.select_set(True)
+            bm.select_history.add(v)
+        original = state()
+        dest = tuple(bm.select_history.active.co)
+        assert tool.invoke(ctx, NS(ctrl=True)) == {'RUNNING_MODAL'}
+        assert tool.mode == 'MERGE' and tool.snapshot is None
+        for key in ('ESC', 'LEFTMOUSE'):
+            assert tool.invoke(ctx, start) == {'RUNNING_MODAL'}
+            assert tool.preview_valid and len(bm.verts) == 5
+            tool.modal(ctx, NS(type='M', value='PRESS'))
+            assert tool.mode == 'MERGE'
+            result = tool.modal(ctx, NS(type=key, value='PRESS'))
+            assert tuple(bm.select_history.active.co) == dest
+            if key == 'ESC':
+                assert result == {'CANCELLED'} and state() == original
+            else:
+                assert result == {'FINISHED'} and len(bm.verts) == 5
     print(name, 'preview passed')
     bpy.ops.object.mode_set(mode='OBJECT')
 # Sweep one pixel either side of an edge-on face's projected normal.

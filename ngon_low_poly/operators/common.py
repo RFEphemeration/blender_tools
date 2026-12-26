@@ -14,17 +14,23 @@ class MeshEdit:
     def poll(cls, context):
         return context.mode == 'EDIT_MESH' and len(context.objects_in_mode) == 1
 
+    static_preview = False
+
+    def prepare_preview(self, bm):
+        pass
+
     def invoke(self, context, event):
-        if (event.ctrl and not self.planar_shortcut) or context.area.type != 'VIEW_3D':
-            return context.window_manager.invoke_props_dialog(self)
         self.mesh = context.edit_object.data
         self.live = bmesh.from_edit_mesh(self.mesh)
         index_mesh(self.live)
         try:
             check_mesh(self.mesh, self.live)
+            self.prepare_preview(self.live)
         except ValueError as exc:
             self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
+        if (event.ctrl and not self.planar_shortcut) or context.area.type != 'VIEW_3D':
+            return context.window_manager.invoke_props_dialog(self)
         self.snapshot = self.live.copy()
         index_mesh(self.snapshot)
         self.preview_valid = False
@@ -34,11 +40,12 @@ class MeshEdit:
             self.requested_distance = 0.0
             self.last_x = event.mouse_x
             self.distance = 0
-            if hasattr(self, 'mode'):
-                self.mode = 'MERGE' if sum(v.select for v in self.live.verts) == 2 else 'RIP'
             self.drag_scale = max((e.calc_length() for e in self.live.edges
                                    if any(v.select for v in e.verts)), default=1) / 200
             self.update_preview(context)
+            if self.static_preview and not self.preview_valid:
+                self.report({'WARNING'}, self.preview_error)
+                return self.finish_preview(context, False)
             context.window_manager.modal_handler_add(self)
             return {'RUNNING_MODAL'}
         self.update_preview(context)
@@ -83,7 +90,7 @@ class MeshEdit:
         self.preview_valid = False
         self.preview_error = ""
         drag = hasattr(self, 'distance')
-        scalar = drag and getattr(self, 'mode', '') != 'MERGE'
+        scalar = drag and not self.static_preview
         limited = False
         trial = None
         if not scalar or self.distance:
@@ -109,9 +116,11 @@ class MeshEdit:
             label = self.preview_error or f"Offset {self.distance:+.5g}"
             if limited:
                 label += " (limit)"
-            if hasattr(self, 'mode'):
-                label = f"{self.mode}   M: switch mode   {label}"
-            context.area.header_text_set(label + "   " + gesture.HINT)
+            if self.static_preview:
+                label = "Merge to active vertex   " + gesture.CONFIRM_HINT
+            else:
+                label += "   " + gesture.HINT
+            context.area.header_text_set(label)
         context.area.tag_redraw()
 
     def draw(self, context):
@@ -146,21 +155,16 @@ class MeshEdit:
     def modal(self, context, event):
         if event.type in gesture.CANCEL:
             return self.finish_preview(context, False)
-        if event.type == 'MOUSEMOVE' and getattr(self, 'mode', '') != 'MERGE':
+        if event.type == 'MOUSEMOVE' and not self.static_preview:
             self.requested_distance += (event.mouse_x-self.last_x)*self.drag_scale*gesture.gain(event)
             self.distance = self.requested_distance
             self.last_x = event.mouse_x
             self.update_preview(context)
-        elif gesture.pressed(event):
-            if event.type == 'M' and hasattr(self, 'mode'):
-                self.mode = 'MERGE' if self.mode == 'RIP' else 'RIP'
-                self.last_x = event.mouse_x
-                self.update_preview(context)
-            elif event.type in gesture.CONFIRM:
-                if self.preview_valid:
-                    return self.finish_preview(context, True)
-                if not self.preview_error:
-                    return self.finish_preview(context, False)
+        elif gesture.pressed(event) and event.type in gesture.CONFIRM:
+            if self.preview_valid:
+                return self.finish_preview(context, True)
+            if not self.preview_error:
+                return self.finish_preview(context, False)
         return {'RUNNING_MODAL'}
 
     def execute(self, context):

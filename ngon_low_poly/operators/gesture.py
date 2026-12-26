@@ -7,7 +7,8 @@ CONTROLS = {'LEFT_CTRL', 'RIGHT_CTRL'}
 SNAP_PIXELS = 14
 SLIDE_PIXELS = 200
 FINE_GAIN = .1
-HINT = "Shift: fine   LMB/Enter: confirm   Esc/RMB: cancel"
+CONFIRM_HINT = "LMB/Enter: confirm   Esc/RMB: cancel"
+HINT = "Shift: fine   " + CONFIRM_HINT
 
 
 def pressed(event):

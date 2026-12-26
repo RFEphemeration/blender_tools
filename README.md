@@ -80,8 +80,8 @@ Adjust settings in the bottom-left **Adjust Last Operation** panel or press
 tool button to choose settings before applying. Simplify keeps its live
 preview dialog. OK accepts the preview and Cancel restores the original mesh.
 Corner Slide and Rip use horizontal motion, Shift for fine control and
-Enter or left-click to accept. Rip/Merge starts in merge mode for a pair
-of selected vertices. Press M to switch modes.
+Enter or left-click to accept. Rip/Merge uses the selection. One corner starts a rip.
+Two adjacent vertices preview a weld to the last selected vertex.
 
 F9 shows the settings for the current grab mode. Slide Factor runs from
 zero to one along the chosen rail. For an edge, negative values choose
