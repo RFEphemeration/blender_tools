@@ -5,6 +5,7 @@ import bpy
 from mathutils import Vector
 from .face_rotate import RotationDrag, FaceRotationDrag
 from .face_translate import TranslationDrag
+from ..geometry.contacts import short_neighbors
 from ..geometry.slide import clip_slide
 from .common import selected
 from .island_preview import TransformSession, IslandPreview
@@ -59,6 +60,12 @@ class RotationSession(TransformSession):
             crowded = any(len(v.link_faces) > 3 for v in active.verts)
             if self.solid or not (twisted or crowded or isinstance(exc, CornerFanError)):
                 raise
+            for vertex in active.verts:
+                if len(vertex.link_faces) == 4 and all(e.is_manifold for e in vertex.link_edges):
+                    try:
+                        return self.rebuild_rotation(target, alternate=vertex)
+                    except ValueError:
+                        continue
             normal = Vector(target.normal)
             if normal.dot(active.normal) <= 0:
                 raise
@@ -75,22 +82,18 @@ class RotationSession(TransformSession):
                 try:
                     return self.flex_patch(moves)
                 except ValueError:
-                    collapse = {}
-                    for v in active.verts:
-                        for edge in v.link_edges:
-                            other = edge.other_vert(v)
-                            if (other not in moves and edge.is_manifold
-                                    and edge.calc_length() < max(4e-6, self.limit*1e-6)):
-                                collapse[other] = v
+                    collapse = short_neighbors(active, moves, self.limit)
                     if not collapse:
                         raise
                     return self.flex_patch(moves, collapse)
 
-    def rebuild_rotation(self, target):
+    def rebuild_rotation(self, target, *, alternate=None):
         points, faces = (self.solid.cut(target) if self.solid else
-                         rebuild(self.faces, self.planes, target))
+                         rebuild(self.faces, self.planes, target, alternate=alternate))
         # A split creates corners without a one-to-one source. Measure
         # new corners from the closest original vertex on the moving face.
+        if 0 not in faces:
+            raise ValueError("Rotation collapsed the selected face")
         moving = set(faces[0])
         for i, point in enumerate(points):
             travel = (min(dist(point, v.co) for v in self.faces[0].verts)

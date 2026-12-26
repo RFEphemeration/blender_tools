@@ -11,6 +11,22 @@ f=bm.faces.active
 sel=[x.index for x in bm.faces if x.select]
 assert sel == [17]
 original = [plane(bm.faces[i]) for i in (0, 7, 3)]
+session = RotationSession(bm, f)
+corner = closest_intersection(bm.verts[27].co, original)
+distance = Vector(corner).dot(f.normal) - plane(f).offset
+contact = session.translate(distance)
+assert len(contact[0]) == len(session.verts) - 1
+session.show(contact)
+assert max(len(v.link_faces) for v in bm.faces.active.verts) == 4
+index_mesh(bm)
+joined = RotationSession(bm, bm.faces.active)
+for angle in (.1, -.1):
+    cap = bm.faces.active
+    split = joined.generate(plane(cap).rotated((1,0,0), cap.calc_center_median(), angle))
+    assert len(split[0]) == len(joined.verts) + 1
+    joined.delete(split[0])
+session.restore()
+index_mesh(bm)
 for axis in [(1,0,0), (0,1,0), (0,0,1)]:
     session = RotationSession(bm, f)
     for angle in (.1, -.1):
