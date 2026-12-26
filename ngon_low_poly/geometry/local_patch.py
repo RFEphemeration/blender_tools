@@ -8,35 +8,43 @@ from .replacement import Replacement
 class LocalPatch:
     """Cache the original tessellation across multiple drag samples."""
 
-    def __init__(self, bm, faces, verts, planes, warped):
+    def __init__(self, bm, layout, planes, warped):
         self.bm = bm
-        self.faces = faces
-        self.verts = verts
-        self.planes = planes
+        self.layout = layout
+        self.supports = {i: planes[f] for i, f in enumerate(layout.faces)}
         self.warped = warped
         self.triangles = None
 
     def propose(self, moves, collapse=None):
         """Split only panels that would otherwise warp at a moved endpoint."""
         collapse = collapse or {}
-        verts = [v for v in self.verts if v not in collapse]
-        ids = {v: i for i, v in enumerate(verts)}
-        points = [moves.get(v, v.co) for v in verts]
-        co = dict(zip(verts, points))
-        for v, dest in collapse.items():
-            ids[v] = ids[dest]
-            co[v] = co[dest]
-        moving = set(moves)
-        moving.update(collapse)
-        loops = {i: [ids[v] for v in f.verts] for i, f in enumerate(self.faces)}
+        moving = set(moves).union(collapse)
+        layout = self.layout
+        if collapse:
+            # Welding renumbers the surviving vertices and every ring.
+            survivors = [v for v in layout.ids if v not in collapse]
+            ids = {v: i for i, v in enumerate(survivors)}
+            points = [moves.get(v, v.co) for v in survivors]
+            for v, dest in collapse.items():
+                ids[v] = ids[dest]
+            loops = {i: [ids[v] for v in f.verts] for i, f in enumerate(layout.faces)}
+        else:
+            ids = layout.ids
+            points = layout.points.copy()
+            for v, point in moves.items():
+                points[ids[v]] = point
+            # Immutable source rings are replaced only on incident faces.
+            loops = layout.rings.copy()
+        supports = self.supports.copy()
         overrides = {}
-        for i, face in enumerate(self.faces):
-            if moving.isdisjoint(face.verts):
-                continue
+        incident = {layout.face_ids[f] for v in moving for f in v.link_faces}
+        for i in sorted(incident):
+            face = layout.faces[i]
             ring = list(face.verts)
+            co = {v: points[ids[v]] if v in moving else v.co for v in ring}
             if len(ring) > 3:
                 if self.triangles is None:
-                    self.triangles = tessellate(self.bm, self.faces)
+                    self.triangles = tessellate(self.bm, layout.faces)
                 triangles = self.triangles[face]
             else:
                 triangles = [ring]
@@ -45,6 +53,7 @@ class LocalPatch:
                 for tri in parts:
                     check_triangle(tri, None, co)
                 del loops[i]
+                del supports[i]
             else:
                 triangles = checked_tessellation(face, triangles, {v: v.co for v in ring}, co)
                 parts = partition(ring, triangles, co, moving, keep_stationary=face in self.warped)
@@ -59,7 +68,6 @@ class LocalPatch:
                     overrides[key] = Plane.through(normal([co[v] for v in piece]), co[piece[0]])
         # Unchanged polygons keep their existing warp. Only new or moved
         # planar parts need full validation, including self-crossing checks.
-        supports = {i: self.planes[f] for i, f in enumerate(self.faces) if i in loops}
         supports.update(overrides)
         changed = {k for k, plane in overrides.items() if plane is not None}
         return Replacement(points, loops, supports, changed)

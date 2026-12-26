@@ -142,11 +142,14 @@ class TransformSession(IslandSession):
             self.closed and all(e.calc_face_angle() > 1e-5 for e in self.edges)
             and supports_island(self.supports, self.verts, PLANAR)
         )
-        self.patch = LocalPatch(bm, self.faces, self.verts, self.planes, self.warped)
 
     @cached_property
     def layout(self):
         return CornerLayout(self.faces)
+
+    @cached_property
+    def patch(self):
+        return LocalPatch(self.bm, self.layout, self.planes, self.warped)
 
     def flex_patch(self, moves, collapse=None):
         return self.stage(self.patch.propose(moves, collapse))

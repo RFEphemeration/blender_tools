@@ -111,6 +111,18 @@ for angle in (.01, -.02, .015, .01):
     assert layout.rings[0]
 session.restore()
 assert snapshot(bm) == original
+# Alternate solver paths without changing the source of later candidates.
+moved = panel.verts[0]
+for dz in (.001, -.001, .001):
+    candidate = session.patch.propose({moved: moved.co + Vector((0, 0, dz))})
+    assert session.patch.layout is layout
+    assert candidate.points[layout.ids[moved]] != moved.co
+    assert layout.points[layout.ids[moved]] == tuple(moved.co)
+    assert all(candidate.loops[i] == ring for i, ring in layout.rings.items()
+               if moved not in session.faces[i].verts)
+    session.show(session.stage(candidate))
+session.restore()
+assert snapshot(bm) == original
 bm.free()
 print("Concave mixed-panel replay and cancel passed")
 
