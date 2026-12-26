@@ -3,9 +3,8 @@ import bpy
 import bmesh
 from mathutils import Vector
 from .face_rotate import RotationDrag
-from .face_rotate_topology import RotationSession
 from .face_translate import TranslationDrag
-from .island_preview import IslandPreview
+from .island_preview import IslandPreview, TransformSession
 from .edge_grab import EdgeGrab, cursor_offset
 from ..geometry.constraints import fit, plane, rotation_limit
 from ..geometry.planes import Plane, dot
@@ -27,12 +26,12 @@ def selected_edge(bm, allow_flat=False):
     return edge
 
 
-class EdgeSession(RotationSession):
+class EdgeSession(TransformSession):
     def __init__(self, bm, edge):
         first, self.second = edge.link_faces
         super().__init__(bm, first)
         self.second_index = self.faces.index(self.second)
-        if self.solid:
+        if self.convex:
             from itertools import combinations
             nearby = {f for v in list(first.verts) + list(self.second.verts)
                       for f in v.link_faces if f != first}
@@ -70,7 +69,7 @@ class EdgeSession(RotationSession):
     def transform(self, targets, limit):
         first = self.faces[0]
         planes = {**self.planes, **targets}
-        if self.solid:
+        if self.convex:
             fixed = [planes[f] for f in self.faces[1:]]
             # Both planes move. Include every possible new neighbor of
             # the second plane when rebuilding the stationary lines.
@@ -88,16 +87,23 @@ class EdgeSession(RotationSession):
 
     def build_edge(self, points, faces, planes, limit):
         first = self.faces[0]
-        if len(set(faces.get(0, [])).intersection(faces.get(self.second_index, []))) != 2:
-            raise ValueError("The selected edge disappeared")
         if limit and any(self.original.find(p)[2] > limit for p in points):
             raise ValueError("Rotation exceeds the corner travel limit")
         return self.build(points, faces, planes[first], {self.second_index: planes[self.second]})
 
+    def stage(self, candidate):
+        # Sharing two vertices is insufficient if they form a diagonal.
+        a = candidate.loops.get(0, [])
+        b = candidate.loops.get(self.second_index, [])
+        reverse = set(zip(b[1:] + b[:1], b))
+        shared = reverse.intersection(zip(a, a[1:] + a[:1]))
+        if len(shared) != 1 or len(set(a).intersection(b)) != 2:
+            raise ValueError("The selected edge disappeared")
+        return super().stage(candidate)
+
     def select_result(self, faces):
         edge, = set(faces[0].edges).intersection(faces[self.second_index].edges)
         edge.select_set(True)
-        self.bm.select_history.clear()
         self.bm.select_history.add(edge)
         self.bm.faces.active = faces[0]
 

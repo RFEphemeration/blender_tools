@@ -1,11 +1,10 @@
 """Reversible display of a replacement mesh island."""
 import bmesh
-from mathutils.geometry import normal
-from ..geometry.panels import partition, flat
+from mathutils.kdtree import KDTree
+from ..geometry.local_patch import LocalPatch
+from ..geometry.planes import dot
+from ..geometry.replacement import discard, source_index, supported_replacement
 from ..geometry.constraints import plane, warped
-from ..geometry.intersections import closest_intersection
-from ..geometry.planes import Plane, dot
-from ..geometry.topology import validate_patch
 
 
 def island(active):
@@ -33,109 +32,31 @@ class IslandSession:
             raise ValueError("Inconsistent winding on the selected island")
         self.edge_sources = {frozenset(e.link_faces): e for e in self.edges if e.is_manifold}
         self.elements = [*self.verts, *self.edges, *self.faces]
+        self.hidden = {elem for elem in self.elements if elem.hide}
         self.selected = [elem for elem in self.elements if elem.select]
         self.history = list(bm.select_history)
         self.old_active = bm.faces.active
         self.planes = {f: plane(f) for f in self.faces}
         self.warped = {f for f in self.faces if warped(f)}
         self.preview = []
-        self.triangles = None
-        self.solid = None
+        self.supports = [self.planes[f] for f in self.faces]
         self.closed = all(e.is_manifold for e in self.edges)
 
-    def flex_patch(self, moves, collapse=None):
-        """Split only panels that would otherwise warp at a moved endpoint."""
-        collapse = collapse or {}
-        verts = [v for v in self.verts if v not in collapse]
-        ids = {v: i for i, v in enumerate(verts)}
-        points = [moves.get(v, v.co) for v in verts]
-        co = dict(zip(verts, points))
-        for v, dest in collapse.items():
-            ids[v] = ids[dest]
-            co[v] = co[dest]
-        moving = set(moves)
-        moving.update(collapse)
-        loops = {i: [ids[v] for v in f.verts] for i, f in enumerate(self.faces)}
-        overrides = {}
-        for i, face in enumerate(self.faces):
-            if moving.isdisjoint(face.verts):
-                continue
-            ring = list(face.verts)
-            if len(ring) > 3:
-                if self.triangles is None:
-                    self.triangles = {}
-                    for tri in self.bm.calc_loop_triangles():
-                        if tri[0].face in self.planes:
-                            self.triangles.setdefault(tri[0].face, []).append([loop.vert for loop in tri])
-                triangles = self.triangles[face]
-            else:
-                triangles = [ring]
-            for tri in triangles:
-                if len({ids[v] for v in tri}) < 3:
-                    continue
-                a, b, c = (co[v] for v in tri)
-                x, y, z = (v.co for v in tri)
-                if (b-a).cross(c-a).dot((y-x).cross(z-x)) <= 0:
-                    raise ValueError("Triangle flipped")
-            parts = partition(ring, triangles, co, moving, keep_stationary=face in self.warped)
-            if any(v in collapse and collapse[v] in ring for v in ring):
-                parts = [tri for tri in triangles if len({ids[v] for v in tri}) == 3]
-                del loops[i]
-            # Keep selection on the piece that owns the moved edge.
-            parts.sort(key=lambda piece: not moving.issubset(piece))
-            for part, piece in enumerate(parts):
-                key = i if not part else (i, part)
-                loops[key] = [ids[v] for v in piece]
-                if moving.isdisjoint(piece) and not flat(piece, co):
-                    overrides[key] = None  # pre-existing warped portion, copied in place
-                else:
-                    overrides[key] = Plane.through(normal([co[v] for v in piece]), co[piece[0]])
-        return self.build(points, loops, overrides[0], overrides, local=True)
-
-    def build(self, points, faces, target, overrides=None, *, local=False):
-        supports = {}
-        for i in faces:
-            original = i[0] if isinstance(i, tuple) else i
-            supports[i] = (target if original == self.active_index
-                           else self.planes[self.source(original)])
+    def build(self, points, faces, target, overrides=None):
+        targets = {self.active_index: target}
         if overrides:
-            supports.update(overrides)
-        if self.warped and not local:
-            # A clipped point on a twisted quad's boundary may miss the
-            # original median plane. Reconcile all incident supports at once.
-            constraints = [[] for _ in points]
-            for i, ids in faces.items():
-                for j in ids:
-                    constraints[j].append(supports[i])
-            points = [closest_intersection(p, planes) for p, planes in zip(points, constraints)]
-        verts = []
-        try:
-            for point in points:
-                verts.append(self.bm.verts.new(point))
-            new = {}
-            for idx, ids in faces.items():
-                f = self.bm.faces.new([verts[i] for i in ids])
-                f.normal_update()
-                expected = supports[idx]
-                if expected is not None and dot(f.normal, expected.normal) < 0.99999:
-                    raise ValueError("Reversed face")
-                new[idx] = f
-            edges = {e for v in verts for e in v.link_edges}
-            if any(not v.is_manifold for v in verts) or (self.closed and
-                    any(not e.is_manifold for e in edges)):
-                raise ValueError("Invalid corner fan")
-            # A local endpoint edit copies all other polygons unchanged.
-            # Don't project or reject unrelated pre-existing warped faces.
-            changed = [new[k] for k, p in overrides.items() if p is not None] if local else new.values()
-            validate_patch(edges, changed, {})
-            return verts, new
-        except Exception:
-            self.delete(verts)
-            raise
+            targets.update(overrides)
+        candidate = supported_replacement(points, faces, self.supports, targets,
+                                          reconcile=bool(self.warped))
+        return self.stage(candidate)
+
+    def stage(self, candidate):
+        if self.active_index not in candidate.loops:
+            raise ValueError("The selected face disappeared")
+        return candidate.build(self.bm, closed=self.closed)
 
     def delete(self, verts):
-        if verts:
-            bmesh.ops.delete(self.bm, geom=list(verts), context='VERTS')
+        discard(self.bm, verts)
 
     def source(self, idx):
         return self.faces[idx]
@@ -148,7 +69,7 @@ class IslandSession:
             return
         verts, faces = result
         self.preview = verts
-        sources = {face: self.source(idx[0] if isinstance(idx, tuple) else idx)
+        sources = {face: self.source(source_index(idx))
                    for idx, face in faces.items()}
         for edge in {e for v in verts for e in v.link_edges}:
             src = self.edge_sources.get(frozenset(sources[f] for f in edge.link_faces))
@@ -162,6 +83,7 @@ class IslandSession:
         for elem in self.elements:
             elem.select = False
             elem.hide = True
+        self.bm.select_history.clear()
         self.select_result(faces)
 
     def select_result(self, faces):
@@ -172,7 +94,7 @@ class IslandSession:
         self.delete(self.preview)
         self.preview = []
         for elem in self.elements:
-            elem.hide = False
+            elem.hide = elem in self.hidden
         for elem in self.selected:
             elem.select = True
         self.bm.faces.active = self.old_active
@@ -184,6 +106,27 @@ class IslandSession:
         if self.preview:
             self.delete(self.verts)
             self.preview = []
+
+
+class TransformSession(IslandSession):
+    """Shared input for face and edge transforms, independent of cut tools."""
+
+    def __init__(self, bm, active):
+        super().__init__(bm, active)
+        self.original = KDTree(len(self.verts))
+        for v in self.verts:
+            self.original.insert(v.co, v.index)
+        self.original.balance()
+        # Only use whole-solid clipping when every plane supports the
+        # entire island and each facet has a single source polygon.
+        self.convex = (
+            self.closed and all(e.calc_face_angle() > 1e-5 for e in self.edges)
+            and all(dot(n, v.co) <= d + 1e-5 for n, d in self.planes.values() for v in self.verts)
+        )
+        self.patch = LocalPatch(bm, self.faces, self.verts, self.planes, self.warped)
+
+    def flex_patch(self, moves, collapse=None):
+        return self.stage(self.patch.propose(moves, collapse))
 
 
 class IslandPreview:

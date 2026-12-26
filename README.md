@@ -418,12 +418,32 @@ run `blender -b --factory-startup --python-exit-code 1 --python ngon_low_poly/te
 grouping, candidate generation, scoring and search. `ui/` registers the
 menu and sidebar. These directories are under `ngon_low_poly/`.
 
+### Choosing a topology edit path
+
+- For a face, edge or cut that rebuilds a connected island, let the solver
+  produce points and polygon loops. `geometry/replacement.py` assigns the
+  supporting planes, validates the proposed geometry and removes partially
+  built geometry on failure. A split fragment keeps its source face index
+  so it inherits the correct target plane and material.
+- When moving endpoints bends nearby panels, `geometry/local_patch.py`
+  partitions those panels using the original tessellation. It produces
+  the same kind of replacement while leaving unrelated warped faces alone.
+- `operators/island_preview.py` manages display, selection, cancel and
+  confirmation. Solvers can try another proposal before replacing the
+  visible preview. Edge edits also check that the selected crease survives.
+- For direct BMesh edits such as merge and dissolve, use the trial-copy
+  checks in `geometry/topology.py`. Fixed-topology drags can validate
+  the affected faces directly. Both paths reuse `validate_patch`.
+
+### Running tests
+
 Run from the repository root with Blender on your PATH.
 
 ```sh
 python -m unittest discover -s ngon_low_poly/tests
 python build.py
 blender -b --factory-startup --python-exit-code 1 --python ngon_low_poly/tests/blender_smoke.py -- dist/ngon_low_poly.zip
+blender -b --factory-startup --python-exit-code 1 --python ngon_low_poly/tests/blender_replacement.py
 ```
 
 The mesh in `test_geometry/complex_edge.blend` retains the original edge

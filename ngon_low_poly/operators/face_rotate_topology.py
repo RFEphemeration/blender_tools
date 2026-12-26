@@ -3,31 +3,23 @@ from itertools import combinations
 from math import dist
 import bpy
 from mathutils import Vector
-from mathutils.kdtree import KDTree
 from .face_rotate import RotationDrag, FaceRotationDrag
 from .face_translate import TranslationDrag
 from ..geometry.slide import clip_slide
 from .common import selected
-from .island_preview import IslandSession, IslandPreview
+from .island_preview import TransformSession, IslandPreview
 from ..geometry.constraints import rotation_limit, local_face_moves
 from ..geometry.patch import CornerFanError, rebuild
 from ..geometry.planes import dot
 from ..geometry.solid import ConvexSolid
 
 
-class RotationSession(IslandSession):
+class RotationSession(TransformSession):
     def __init__(self, bm, active):
         super().__init__(bm, active)
         self.limit = rotation_limit(active)
-        self.original = KDTree(len(self.verts))
-        for v in self.verts:
-            self.original.insert(v.co, v.index)
-        self.original.balance()
-        # Only use whole-solid clipping when every plane supports the
-        # entire island and each facet has a single source polygon.
-        if (self.closed and all(dot(n, v.co) <= d + 1e-5
-                                for n, d in self.planes.values() for v in self.verts)
-                and all(e.calc_face_angle() > 1e-5 for e in self.edges)):
+        self.solid = None
+        if self.convex:
             # Only facets touching the removed plane can gain new neighbors.
             touching = {f for v in active.verts for f in v.link_faces if f != active}
             pairs = {tuple(sorted((f.index, g.index))) for f, g in self.edge_sources

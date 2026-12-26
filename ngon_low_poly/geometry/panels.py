@@ -3,6 +3,16 @@ import bmesh
 from mathutils.geometry import normal
 
 
+def tessellate(bm, faces):
+    """Group Blender's loop triangles by source panel at the current positions."""
+    triangles = {face: [] for face in faces}
+    for tri in bm.calc_loop_triangles():
+        face = tri[0].face
+        if face in triangles:
+            triangles[face].append([loop.vert for loop in tri])
+    return triangles
+
+
 def flat(ring, co):
     if len(ring) == 3:
         return True

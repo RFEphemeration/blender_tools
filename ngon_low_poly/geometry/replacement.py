@@ -1,0 +1,69 @@
+"""Common boundary between island solvers and reversible BMesh previews.
+
+Loop keys are source face indices, or (index, fragment) for split faces.
+Cuts reserve negative indices for new surfaces. A solver can prepare a
+replacement without adding anything to the live mesh.
+"""
+from dataclasses import dataclass
+
+import bmesh
+from .intersections import closest_intersection
+from .planes import dot
+from .topology import validate_patch
+
+
+def source_index(key):
+    return key[0] if isinstance(key, tuple) else key
+
+
+def discard(bm, verts):
+    if verts:
+        bmesh.ops.delete(bm, geom=list(verts), context='VERTS')
+
+
+@dataclass
+class Replacement:
+    points: list
+    loops: dict
+    supports: dict
+    check_faces: set
+
+    def build(self, bm, *, closed):
+        """Stage a disconnected candidate. A failed check leaves no geometry."""
+        verts = []
+        try:
+            for point in self.points:
+                verts.append(bm.verts.new(point))
+            new = {}
+            for idx, ids in self.loops.items():
+                f = bm.faces.new([verts[i] for i in ids])
+                f.normal_update()
+                expected = self.supports[idx]
+                if expected is not None and dot(f.normal, expected.normal) < 0.99999:
+                    raise ValueError("Reversed face")
+                new[idx] = f
+            edges = {e for v in verts for e in v.link_edges}
+            if any(not v.is_manifold for v in verts) or (closed and
+                    any(not e.is_manifold for e in edges)):
+                raise ValueError("Invalid corner fan")
+            validate_patch(edges, (new[k] for k in self.check_faces), {})
+            return verts, new
+        except Exception:
+            discard(bm, verts)
+            raise
+
+
+def supported_replacement(points, loops, planes, targets, *, reconcile):
+    """Plane-driven edits constrain every fragment of a changed surface."""
+    supports = {}
+    for key in loops:
+        index = source_index(key)
+        supports[key] = targets[index] if index in targets else planes[index]
+    if reconcile:
+        # Clipping warped input may miss the original median planes.
+        constraints = [[] for _ in points]
+        for key, ids in loops.items():
+            for j in ids:
+                constraints[j].append(supports[key])
+        points = [closest_intersection(p, group) for p, group in zip(points, constraints)]
+    return Replacement(points, loops, supports, set(loops))

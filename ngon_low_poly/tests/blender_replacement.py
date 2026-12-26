@@ -1,0 +1,78 @@
+"""Exercise the shared replacement boundary in background Blender."""
+import sys
+from pathlib import Path
+
+import bmesh
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from ngon_low_poly.geometry.replacement import supported_replacement
+from ngon_low_poly.geometry.topology import index_mesh
+from ngon_low_poly.operators.face_rotate_topology import RotationSession
+from ngon_low_poly.operators.edge_transform import EdgeSession
+
+
+def snapshot(bm):
+    return ([(v, tuple(v.co), v.hide, v.select) for v in bm.verts],
+            [(e, e.hide, e.select) for e in bm.edges],
+            [(f, f.hide, f.select) for f in bm.faces],
+            bm.faces.active, list(bm.select_history))
+
+
+def reject(bm, session, candidate, reason):
+    before = snapshot(bm)
+    try:
+        session.stage(candidate)
+    except ValueError as exc:
+        assert reason in str(exc), exc
+    else:
+        raise AssertionError("Unexpectedly accepted invalid replacement")
+    assert snapshot(bm) == before
+
+
+bm = bmesh.new()
+bmesh.ops.create_cube(bm, size=2)
+index_mesh(bm)
+top = max(bm.faces, key=lambda f: f.normal.z)
+bottom = min(bm.faces, key=lambda f: f.normal.z)
+bottom.hide = True
+top.select_set(True)
+bm.faces.active = top
+bm.select_history.add(top)
+original = snapshot(bm)
+session = RotationSession(bm, top)
+session.show(session.translate(.12))
+assert not list(bm.select_history)
+bm.select_history.add(bm.faces.active)
+target = session.supports[0].translated(.2)
+points, loops = session.solid.cut(target)
+# Reverse the last panel to force rollback after partial allocation.
+last = next(reversed(loops))
+bad = {**loops, last: loops[last][::-1]}
+reject(bm, session, supported_replacement(points, bad, session.supports, {0: target},
+                                          reconcile=False), "Reversed face")
+session.restore()
+assert snapshot(bm) == original
+
+# Local edits and clipped planes use the same staging checks.
+vertex = top.verts[0]
+candidate = session.patch.propose({vertex: vertex.co + top.normal * .1})
+assert snapshot(bm) == original
+session.show(session.stage(candidate))
+session.restore()
+assert snapshot(bm) == original
+
+edge = EdgeSession(bm, top.edges[0])
+candidate = edge.patch.propose({})
+candidate.loops[0] = [0, 1, 2, 3]
+candidate.loops[edge.second_index] = [0, 4, 2, 5]
+reject(bm, edge, candidate, "selected edge disappeared")
+
+# Fragments of the second moving face inherit its changed plane.
+other = edge.second_index
+target = edge.supports[other].translated(.1)
+fragment = (other, 1)
+split = supported_replacement([], {other: [], fragment: []}, edge.supports,
+                              {other: target}, reconcile=False)
+assert split.supports[fragment] == split.supports[other] == target
+bm.free()
+print("Replacement staging, fragment supports and rollback passed")
