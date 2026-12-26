@@ -183,4 +183,19 @@ for confirm in (False, True):
     assert len(bm.faces) == (7 if confirm else 6)
     assert sum(v.select for v in bm.verts) == 1
 print("Corner slide clamp, backtrack, cancel and confirm passed")
+# Opposing caps meet far outside the travel limit. A numerically
+# unresolved snap point must not prevent moving the side panel.
+from ngon_low_poly.operators.face_rotate_topology import RotationSession, rim_contacts
+bm = bmesh.new()
+bmesh.ops.create_cube(bm, size=2)
+for v in bm.verts:
+    if v.co.z > 0:
+        v.co.z += v.co.x * 5e-7
+bm.normal_update()
+index_mesh(bm)
+active = max(bm.faces, key=lambda f: f.normal.x)
+session = RotationSession(bm, active)
+assert not list(rim_contacts(active, session.planes))
+assert session.translate(.1)
+bm.free()
 addon.unregister()

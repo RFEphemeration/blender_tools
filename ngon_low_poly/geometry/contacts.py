@@ -123,7 +123,12 @@ def alternate_split(vertex, active, target, planes, corners):
 def rim_contacts(active, planes):
     """Vertices exposed when a translating rim edge shrinks to a point."""
     for edge in active.edges:
-        point = contact_point(edge, active, planes)
+        try:
+            point = contact_point(edge, active, planes)
+        except ValueError:
+            # Nearly parallel supports can have no resolvable snap apex.
+            # Actual topology transitions still require a validated fit.
+            continue
         if point is not None:
             yield point
 
