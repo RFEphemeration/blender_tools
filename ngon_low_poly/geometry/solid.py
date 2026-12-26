@@ -57,6 +57,19 @@ class ConvexSolid:
         self.lines = list(boundary_lines(fixed, tolerance, pairs))
 
     def cut(self, target):
+        try:
+            return self._cut(target)
+        except ValueError:
+            # Near contact, plane membership and point welding can disagree
+            # on a sliver. Retry at the exact fixed corner within tolerance.
+            gap = min((dot(target.normal, add(p, scale(axis, t))) - target.offset
+                       for p, axis, bounds in self.lines for t in bounds if isfinite(t)),
+                      key=abs, default=inf)
+            if not 0 < abs(gap) <= self.eps:
+                raise
+            return self._cut(target.translated(gap))
+
+    def _cut(self, target):
         points = []
         for p, direction, (low, high) in self.lines:
             bounds = interval(p, direction, [target], self.eps)
