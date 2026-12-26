@@ -123,6 +123,19 @@ original = snapshot(bm)
 session = RotationSession(bm, panel)
 assert not session.convex
 layout = session.layout
+# Off-panel points require no search until their position actually changes.
+session.check_travel(layout.points, .001)
+assert 'original' not in vars(session)
+remote = max(range(len(layout.points)), key=lambda i: -layout.points[i][2])
+moved_points = layout.points.copy()
+moved_points[remote] = (20, 20, 20)
+for points, cap in ((layout.points, {remote}), (moved_points, set())):
+    try:
+        session.check_travel(points, .001, cap)
+    except ValueError as exc:
+        assert "travel limit" in str(exc)
+    else:
+        raise AssertionError("Corner exceeded travel")
 displayed = None
 for angle in (.01, -.02, .015, .01):
     target = session.planes[panel].rotated((1, .4, 0), panel.calc_center_median(), angle)

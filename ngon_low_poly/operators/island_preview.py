@@ -1,5 +1,6 @@
 """Reversible display of a replacement mesh island."""
 from functools import cached_property
+from math import dist
 import bmesh
 from mathutils.kdtree import KDTree
 from . import gesture
@@ -143,16 +144,34 @@ class TransformSession(IslandSession):
 
     def __init__(self, bm, active):
         super().__init__(bm, active)
-        self.original = KDTree(len(self.verts))
-        for v in self.verts:
-            self.original.insert(v.co, v.index)
-        self.original.balance()
         # Only use whole-solid clipping when every plane supports the
         # entire island and each facet has a single source polygon.
         self.convex = (
             self.closed and all(e.calc_face_angle() > 1e-5 for e in self.edges)
             and supports_island(self.supports, self.verts, PLANAR)
         )
+
+    @cached_property
+    def original(self):
+        tree = KDTree(len(self.verts))
+        for i, v in enumerate(self.verts):
+            tree.insert(v.co, i)
+        tree.balance()
+        return tree
+
+    def check_travel(self, points, limit, moving=()):
+        """Check new and displaced corners against their original supports."""
+        stationary = () if self.convex else self.layout.points
+        for i, point in enumerate(points):
+            if i in moving:
+                # A split cap can acquire a vertex from outside the old rim.
+                travel = min(dist(point, v.co) for v in self.faces[0].verts)
+            elif i < len(stationary) and point is stationary[i]:
+                continue  # Original immutable tuple, hence exactly zero travel.
+            else:
+                travel = self.original.find(point)[2]
+            if travel > limit:
+                raise ValueError("Rotation exceeds the corner travel limit")
 
     @cached_property
     def layout(self):

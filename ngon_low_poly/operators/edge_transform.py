@@ -90,8 +90,8 @@ class EdgeSession(TransformSession):
 
     def build_edge(self, points, faces, planes, limit):
         first = self.faces[0]
-        if limit and any(self.original.find(p)[2] > limit for p in points):
-            raise ValueError("Rotation exceeds the corner travel limit")
+        if limit:
+            self.check_travel(points, limit)
         return self.build(points, faces, planes[first], {self.second_index: planes[self.second]})
 
     def stage(self, candidate):

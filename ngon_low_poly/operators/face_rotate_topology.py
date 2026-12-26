@@ -1,6 +1,5 @@
 """Adaptive face transforms using local corner fans or solid clipping."""
 from itertools import combinations
-from math import dist
 import bpy
 import bmesh
 from .face_rotate import RotationDrag, FaceRotationDrag
@@ -106,16 +105,9 @@ class RotationSession(TransformSession):
     def rebuild_rotation(self, target, *, alternate=None):
         points, faces = (self.solid.cut(target) if self.solid else
                          self.layout.rebuild(self.planes, target, alternate=alternate))
-        # A split creates corners without a one-to-one source. Measure
-        # new corners from the closest original vertex on the moving face.
         if 0 not in faces:
             raise ValueError("Rotation collapsed the selected face")
-        moving = set(faces[0])
-        for i, point in enumerate(points):
-            travel = (min(dist(point, v.co) for v in self.faces[0].verts)
-                      if i in moving else self.original.find(point)[2])
-            if travel > self.limit:
-                raise ValueError("Rotation exceeds the corner travel limit")
+        self.check_travel(points, self.limit, set(faces[0]))
         if not self.solid:
             return self.build_layout(points, faces, target)
         return self.build(points, faces, target)
