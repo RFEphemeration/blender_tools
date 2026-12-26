@@ -96,7 +96,7 @@ Adjust settings in the bottom-left **Adjust Last Operation** panel or press
 **F9**. Adjustments replace the result in a single undo step. Ctrl-click a
 tool button to choose settings before applying. Simplify keeps its live
 preview dialog. OK accepts the preview and Cancel restores the original mesh.
-Corner Slide and Rip use horizontal motion, Shift for fine control and
+Corner Slide and Rip accept typed local offsets, horizontal motion, Shift for fine control and
 Enter or left-click to accept. Rip/Merge uses the selection. One corner starts a rip.
 Two adjacent vertices preview a weld to the last selected vertex.
 

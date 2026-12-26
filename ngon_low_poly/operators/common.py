@@ -37,6 +37,7 @@ class MeshEdit:
         self.preview_error = ""
         self.preview_changed = False
         if hasattr(self, 'distance'):
+            self.number_text = ""
             self.requested_distance = 0.0
             self.last_x = event.mouse_x
             self.distance = 0
@@ -93,7 +94,9 @@ class MeshEdit:
         scalar = drag and not self.static_preview
         limited = False
         trial = None
-        if not scalar or self.distance:
+        if scalar and gesture.incomplete(self.number_text):
+            self.preview_error = "Enter a value"
+        elif not scalar or self.distance:
             try:
                 trial = self.preview_trial()
             except (ValueError, RuntimeError) as exc:
@@ -105,7 +108,10 @@ class MeshEdit:
         if trial is not None:
             try:
                 replace_mesh(self.live, trial)
-                self.preview_changed = self.preview_valid = True
+                self.preview_changed = True
+                self.preview_valid = not (limited and self.number_text)
+                if not self.preview_valid:
+                    self.preview_error = "Outside travel"
             finally:
                 trial.free()
         elif self.preview_changed:
@@ -115,6 +121,9 @@ class MeshEdit:
         if drag:
             if self.static_preview:
                 label = "Merge to active vertex   " + gesture.CONFIRM_HINT
+            elif self.number_text:
+                label = gesture.number_header(self.number_text, f"Offset {self.distance:+.5g}",
+                                              self.preview_error)
             else:
                 label = gesture.drag_header(f"Offset {self.distance:+.5g}",
                                             error=self.preview_error, limited=limited)
@@ -153,11 +162,19 @@ class MeshEdit:
     def modal(self, context, event):
         if event.type in gesture.CANCEL:
             return self.finish_preview(context, False)
-        if event.type == 'MOUSEMOVE' and not self.static_preview:
-            self.requested_distance += (event.mouse_x-self.last_x)*self.drag_scale*gesture.gain(event)
-            self.distance = self.requested_distance
-            self.last_x = event.mouse_x
+        text = None if self.static_preview else gesture.edit_number(self.number_text, event)
+        if text is not None:
+            self.number_text = text
+            self.distance = (self.requested_distance if not text else
+                             0.0 if gesture.incomplete(text) else float(text))
             self.update_preview(context)
+        elif event.type == 'MOUSEMOVE' and not self.static_preview:
+            dx = event.mouse_x - self.last_x
+            self.last_x = event.mouse_x
+            self.requested_distance += dx * self.drag_scale * gesture.gain(event)
+            if dx and not self.number_text:
+                self.distance = self.requested_distance
+                self.update_preview(context)
         elif gesture.pressed(event) and event.type in gesture.CONFIRM:
             if self.preview_valid:
                 return self.finish_preview(context, True)

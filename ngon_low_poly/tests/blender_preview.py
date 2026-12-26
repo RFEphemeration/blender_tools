@@ -73,7 +73,11 @@ for cls in addon.classes:
         continue
     for confirm in (False, True):
         assert tool.invoke(ctx,start) == {'RUNNING_MODAL'}
-        if hasattr(tool,'distance'):
+        if name == 'mesh.vertex_rip_merge_keep_normals':
+            for key in ('PERIOD', 'ONE'):
+                tool.modal(ctx, NS(type=key, value='PRESS'))
+            assert abs(tool.distance - .1) < 1e-6
+        elif hasattr(tool,'distance'):
             tool.modal(ctx,NS(type='MOUSEMOVE',mouse_x=20,shift=False))
         else:
             if hasattr(tool,'mode'):
@@ -173,6 +177,18 @@ for confirm in (False, True):
     assert tool.invoke(ctx, start) == {'RUNNING_MODAL'}
     def drag(x):
         tool.modal(ctx, NS(type='MOUSEMOVE', mouse_x=x, shift=False))
+    def type_keys(*keys):
+        for key in keys:
+            tool.modal(ctx, NS(type=key, value='PRESS'))
+    type_keys('MINUS', 'THREE')
+    assert not tool.preview_valid and 'Outside travel' in messages[-1]
+    assert tool.modal(ctx, NS(type='RET', value='PRESS')) == {'RUNNING_MODAL'}
+    type_keys('BACK_SPACE', 'PERIOD', 'FIVE')
+    assert tool.preview_valid and tool.distance == -.5
+    drag(-100)
+    assert tool.distance == -.5
+    type_keys('BACK_SPACE', 'BACK_SPACE', 'BACK_SPACE')
+    assert abs(tool.distance + 1) < 1e-6
     drag(-250)
     assert tool.preview_valid and -2 < tool.distance < -1.99, messages[-1]
     assert '(limit)' in messages[-1]
