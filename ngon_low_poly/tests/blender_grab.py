@@ -54,7 +54,7 @@ assert len(bm.verts) == 7 and sum(v.select for v in bm.verts) == 1
 from math import pi
 from mathutils import Matrix
 from types import SimpleNamespace as NS
-from ngon_low_poly.operators.edge_grab import cursor_offset
+from ngon_low_poly.operators.projection import DragView, cursor_offset
 bm,v = cube()
 obj = bpy.context.edit_object
 obj.rotation_euler.y = pi/2
@@ -88,4 +88,26 @@ for vertex in (True, False):
     assert sum(v.select for v in bm.verts) == (1 if vertex else 2)
     assert all(e.is_manifold for e in bm.edges)
 print("Slide endpoint welds passed")
+# A rail receding from the viewer must land at the cursor in screen space.
+rail = bmesh.new()
+a = rail.verts.new((0, 0, 0))
+b = rail.verts.new((1, 0, 2))
+rail.edges.new((a,b))
+ctx.edit_object = NS(matrix_world=Matrix.Identity(4))
+ctx.region_data.perspective_matrix[3][2] = 1
+view = DragView(ctx)
+ray = view.project(b.co)[0] - view.project(a.co)[0]
+for fraction in (.1, .5, .9):
+    other, t = view.slide(a, ray*fraction, False)
+    assert other == b
+    assert (view.project(a.co.lerp(b.co, t))[0] - ray*fraction).length < 1e-4
+    reverse, back = view.slide(b, -ray*(1-fraction), False)
+    assert reverse == a and abs(t+back-1) < 1e-5
+assert view.slide(a, ray*.95, True)[1] == 1
+assert view.snap_neighbor(a, ray) == b
+c = rail.verts.new((0,0,1))
+rail.edges.new((a,c))
+assert view.snap_neighbor(a, Vector((0,0))) is None
+rail.free()
+print("Perspective slide and edge-on snap passed")
 addon.unregister()

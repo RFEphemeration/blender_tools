@@ -1,37 +1,12 @@
 """Additional edge grab modes. Each mode starts from the untouched selection."""
 import bpy
 import bmesh
-from bpy_extras.view3d_utils import location_3d_to_region_2d
+from .projection import DragView, cursor_offset
 from mathutils import Vector
 from . import gesture
 from .common import check_mesh
 from ..geometry.grab import commit_grab, rails
 from ..geometry.topology import index_mesh
-
-
-def cursor_offset(context, center, delta, lock=None):
-    """Unproject screen pixels at the selection depth in object space."""
-    region = next(r for r in context.area.regions if r.type == 'WINDOW')
-    view = context.region_data or context.space_data.region_3d
-    matrix = view.perspective_matrix @ context.edit_object.matrix_world
-    clip = matrix @ center.to_4d()
-    if abs(clip.w) < 1e-8:
-        return Vector()
-    size = Vector((region.width/2, region.height/2))
-    if lock:
-        axis = Vector(tuple(float(k == lock) for k in 'XYZ'))
-        direction = matrix @ Vector((*axis, 0))
-        # Derivative of the projected local axis, in pixels per local unit.
-        ray = (direction.xy - clip.xy * (direction.w/clip.w)) / clip.w
-        ray = Vector((ray.x*size.x, ray.y*size.y))
-        if ray.length > 1e-4:
-            return axis * (delta.dot(ray)/ray.length_squared)
-        scale = max(matrix[0].xyz.length*size.x, matrix[1].xyz.length*size.y, 1e-6)
-        return axis * (delta.x * abs(clip.w) / scale)
-    clip.x += delta.x * clip.w / size.x
-    clip.y += delta.y * clip.w / size.y
-    point = matrix.inverted_safe() @ clip
-    return point.xyz / point.w - center if abs(point.w) > 1e-8 else Vector()
 
 
 class EdgeGrab:
@@ -110,46 +85,22 @@ class EdgeGrab:
             offset = cursor_offset(context, center, self.delta, self.lock)
             if snap and self.vertex and self.adaptive and self.grab_mode == 'PUSH' and not self.lock:
                 v, = self.coords
-                region = next(r for r in context.area.regions if r.type == 'WINDOW')
-                view = context.region_data or context.space_data.region_3d
-                def project(p):
-                    return location_3d_to_region_2d(region, view, context.edit_object.matrix_world @ p)
-                dest = project(center+offset)
-                best = gesture.SNAP_PIXELS
-                for edge in v.link_edges:
-                    point = edge.other_vert(v).co
-                    screen = project(point)
-                    if screen is not None and dest is not None and (screen-dest).length < best:
-                        best = (screen-dest).length
-                        offset = point-center
-                        self.weld = True
+                other = DragView(context).snap_neighbor(v, self.delta)
+                if other is not None:
+                    offset = other.co - center
+                    self.weld = True
             self.distance = 0
             self.offset = offset
             for v in self.coords:
                 v.co += offset
         elif self.grab_mode == 'SLIDE' and self.vertex:
             v, = self.coords
-            region = next(r for r in context.area.regions if r.type == 'WINDOW')
-            view = context.region_data or context.space_data.region_3d
-            def project(point):
-                return location_3d_to_region_2d(region, view, context.edit_object.matrix_world @ point)
-            origin = project(v.co)
-            candidates = []
-            for edge in v.link_edges:
-                w = edge.other_vert(v)
-                end = project(w.co)
-                if origin is not None and end is not None and (end-origin).length > 1e-4:
-                    ray = end-origin
-                    candidates.append((ray.normalized().dot(self.delta), ray.length, w))
-            if candidates:
-                along, length, w = max(candidates, key=lambda item: item[0])
-                self.factor = min(.9999, max(0, along/length))
-                if snap and self.adaptive and along >= max(.5*length, length-gesture.SNAP_PIXELS):
-                    self.factor = 1
-                self.offset = w.co-v.co
-                v.co = v.co.lerp(w.co, self.factor)
-            else:
-                self.patch_error = "No visible slide direction"
+            try:
+                other, self.factor = DragView(context).slide(v, self.delta, snap and self.adaptive)
+                self.offset = other.co - v.co
+                v.co = v.co.lerp(other.co, self.factor)
+            except ValueError as exc:
+                self.patch_error = str(exc)
         elif self.grab_mode == 'SLIDE':
             self.factor = max(-.9999, min(.9999, self.delta.x/gesture.SLIDE_PIXELS))
             if snap and self.adaptive and abs(self.delta.x) >= gesture.SLIDE_PIXELS - gesture.SNAP_PIXELS:

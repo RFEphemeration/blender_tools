@@ -6,7 +6,8 @@ from . import gesture
 from .face_rotate import RotationDrag
 from .face_translate import TranslationDrag
 from .island_preview import IslandPreview, TransformSession
-from .edge_grab import EdgeGrab, cursor_offset
+from .edge_grab import EdgeGrab
+from .projection import cursor_offset
 from ..geometry.constraints import fit, plane, rotation_limit
 from ..geometry.limits import CONTACT
 from ..geometry.planes import Plane, dot
