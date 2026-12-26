@@ -103,7 +103,8 @@ def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=Fals
     validate_patch({e for f in faces for e in f.edges}, faces, old, planar_indices)
 
 
-def commit(bm, edit, planar_indices=None, *, allow_existing_warp=False, target_normals=None):
+def validate_edit(bm, edit, planar_indices=None, *, allow_existing_warp=False, target_normals=None):
+    """Test an edit against the full mesh without applying it to the source."""
     index_mesh(bm)
     trial = bm.copy()
     try:
@@ -112,6 +113,11 @@ def commit(bm, edit, planar_indices=None, *, allow_existing_warp=False, target_n
                 allow_existing_warp=allow_existing_warp, target_normals=target_normals)
     finally:
         trial.free()
+
+
+def commit(bm, edit, planar_indices=None, *, allow_existing_warp=False, target_normals=None):
+    validate_edit(bm, edit, planar_indices, allow_existing_warp=allow_existing_warp,
+                  target_normals=target_normals)
     edit(bm)
     index_mesh(bm)
 

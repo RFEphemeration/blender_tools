@@ -5,7 +5,7 @@ from .constraints import warped
 from .limits import CONTACT, last_valid
 from .panels import checked_tessellation, split_bent_panels, tessellate
 from .relax import relax_planes
-from .topology import checked, commit, index_mesh
+from .topology import commit, index_mesh, validate_edit
 
 
 def rails(edges, positive):
@@ -69,7 +69,7 @@ def weld_selection(bm, destinations, edges=()):
     return survivors
 
 
-def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False, weld=False):
+def grab_selection(bm, vertex):
     edges = {e for e in bm.edges if e.select}
     verts = {v for v in bm.verts if v.select} if vertex else {v for e in edges for v in e.verts}
     if not verts:
@@ -77,6 +77,11 @@ def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False
     if vertex and len(verts) != 1:
         raise ValueError("Select one vertex")
     faces = {f for v in verts for f in v.link_faces}
+    return edges, verts, faces
+
+
+def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False, weld=False):
+    edges, verts, faces = grab_selection(bm, vertex)
     split = adaptive and (mode == 'PUSH' or repair == 'split')
     if split:
         original = {v: v.co.copy() for f in faces for v in f.verts}
@@ -166,17 +171,35 @@ def bounded_free_offset(bm, offset, *, vertex):
     """Find a planar fallback for a rejected adaptive grab without editing bm."""
     direction = Vector(offset)
 
-    def accepts(fraction):
-        trial = bm.copy()
+    _, moving, faces = grab_selection(bm, vertex)
+    source = tessellate(bm, faces)
+    original = {v: v.co.copy() for f in faces for v in f.verts}
+    co = original.copy()
+
+    def unfolded(fraction):
+        delta = direction * fraction
+        for v in moving:
+            co[v] = original[v] + delta
         try:
-            index_mesh(trial)
-            checked(trial, lambda mesh: patch_move(
-                mesh, 'FREE', direction * fraction, 0, True, repair='split', vertex=vertex),
-                local=True, allow_existing_warp=True)
+            for face, tris in source.items():
+                checked_tessellation(face, tris, original, co)
             return True
         except ValueError:
             return False
-        finally:
-            trial.free()
 
-    return direction * last_valid(1., accepts, steps=12)
+    def accepts(fraction):
+        try:
+            validate_edit(bm, lambda mesh: patch_move(
+                mesh, 'FREE', direction * fraction, 0, True, repair='split', vertex=vertex),
+                allow_existing_warp=True)
+            return True
+        except ValueError:
+            return False
+
+    # A panel fold rules out the split before any topology has to be built.
+    # Winding, collisions with existing diagonals and short edges still need
+    # the same transaction check as confirmation.
+    upper = last_valid(1., unfolded, steps=12)
+    if upper and not accepts(upper):
+        upper = last_valid(upper, accepts, steps=12)
+    return direction * upper
