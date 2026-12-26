@@ -7,6 +7,7 @@ from . import gesture
 from .common import check_mesh
 from ..geometry.grab import bounded_free_offset, commit_grab, rails
 from ..geometry.topology import index_mesh
+from ..geometry.transfer import replace_mesh
 
 
 class EdgeGrab:
@@ -79,6 +80,16 @@ class EdgeGrab:
         self.patch_error = ""
         self.grab_mode = mode
         self.weld = False
+        self.limit_snapshot = None
+        self.capture_patch()
+        self.last_mouse = Vector((event.mouse_x, event.mouse_y))
+        self.delta = Vector((0, 0))
+        self.lock = 'D' if mode == 'PUSH' and not self.adaptive else None
+        self.offset = (0, 0, 0)
+        self.factor = self.distance = 0
+        self.patch_status(context)
+
+    def capture_patch(self):
         self.edges_selected = {e for e in self.bm.edges if e.select}
         vertices = ([v for v in self.bm.verts if v.select] if self.vertex else
                     {v for e in self.edges_selected for v in e.verts})
@@ -86,12 +97,6 @@ class EdgeGrab:
         self.directions = {v: v.normal.copy() for v in self.coords}
         scale_edges = vertices[0].link_edges if self.vertex else self.edges_selected
         self.units_per_pixel = sum(e.calc_length() for e in scale_edges)/len(scale_edges)/200
-        self.last_mouse = Vector((event.mouse_x, event.mouse_y))
-        self.delta = Vector((0, 0))
-        self.lock = 'D' if mode == 'PUSH' and not self.adaptive else None
-        self.offset = (0, 0, 0)
-        self.factor = self.distance = 0
-        self.patch_status(context)
 
     def patch_readout(self):
         if self.grab_mode == 'SLIDE':
@@ -116,6 +121,14 @@ class EdgeGrab:
         context.area.header_text_set((error or self.patch_readout()) + "   " + gesture.HINT)
 
     def reset_patch(self):
+        if self.limit_snapshot is not None:
+            try:
+                replace_mesh(self.bm, self.limit_snapshot)
+            finally:
+                self.limit_snapshot.free()
+                self.limit_snapshot = None
+            self.capture_patch()
+            return
         for v, p in self.coords.items():
             v.co = p
         self.bm.normal_update()
@@ -173,11 +186,21 @@ class EdgeGrab:
         offset = bounded_free_offset(self.bm, self.offset, vertex=self.vertex)
         if not offset.length_squared:
             return False
+        # Preview the same intact fit or local partition used on redo.
+        # Keep the source only until confirmation or the next adjustment.
+        self.limit_snapshot = self.bm.copy()
+        try:
+            planar = commit_grab(self.bm, 'FREE', offset, 0, True,
+                                 vertex=self.vertex, weld=False)
+        except (ValueError, RuntimeError):
+            self.reset_patch()
+            return False
+        if not planar:
+            self.reset_patch()
+            return False
         self.free_origin = offset.copy()
         self.delta.zero()
         self.offset = offset
-        for v, start in self.coords.items():
-            v.co = start + offset
         self.refresh(context)
         self.patch_status(context, "Planar limit   " + self.patch_readout())
         return True
@@ -218,6 +241,9 @@ class EdgeGrab:
             self.cancel(context)
             return {'CANCELLED'}
         if event.type == 'MOUSEMOVE':
+            if (self.limit_snapshot is not None
+                    and self.last_mouse == Vector((event.mouse_x, event.mouse_y))):
+                return {'RUNNING_MODAL'}
             gesture.track_mouse(self, event)
             self.patch_preview(context, gesture.snap_held(event))
         elif (self.adaptive and (self.grab_mode == 'SLIDE' or self.vertex and self.grab_mode == 'PUSH')
@@ -232,6 +258,11 @@ class EdgeGrab:
                 if getattr(self, 'patch_error', ''):
                     self.report({'WARNING'}, self.patch_error)
                     return {'RUNNING_MODAL'}
+                if self.limit_snapshot is not None:
+                    self.limit_snapshot.free()
+                    self.limit_snapshot = None
+                    context.area.header_text_set(None)
+                    return {'FINISHED'}
                 if all(v.co == p for v, p in self.coords.items()):
                     self.cancel(context)
                     return {'CANCELLED'}

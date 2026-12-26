@@ -60,7 +60,8 @@ Unmoved portions of previously warped faces can retain their original warp.
 If repair fails, a valid move is kept with a warning. If an adaptive
 GGG move would flip a face or collapse an edge, confirmation tries a
 shorter planar move along the same direction. When **Planar limit**
-appears, adjust from there, confirm again to accept, or press Esc to cancel.
+appears, the preview includes fitted neighbors and any panel splits.
+Adjust from there, confirm again to accept, or press Esc to cancel.
 Numeric offsets still require a valid endpoint.
 
 Expand **Blender Tools** at the bottom for Blender's native **Make Faces

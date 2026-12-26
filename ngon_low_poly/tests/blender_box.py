@@ -96,7 +96,12 @@ def check_limit(trial, vertex, delta):
         for v in op.coords:
             v.co += delta
         assert op.modal(context, NS(type='LEFTMOUSE', value='PRESS')) == {'RUNNING_MODAL'}
+        op.modal(context, NS(type='MOUSEMOVE', mouse_x=0, mouse_y=0, shift=False))
+        assert op.limit_snapshot is not None
         assert 'Planar limit' in messages[-1]
+        assert count() == 0
+        preview = ([(v.co.copy(), v.select) for v in trial.verts],
+                   [tuple(v.index for v in f.verts) for f in trial.faces])
         assert 0 < op.offset.length < delta.length
         assert op.offset.normalized().dot(delta.normalized()) > .99999
         if key == 'ESC':
@@ -109,6 +114,9 @@ def check_limit(trial, vertex, delta):
             assert [(v.co, v.select) for v in trial.verts] == before
         else:
             assert result == {'FINISHED'} and count() == 0
+            assert preview == ([(v.co, v.select) for v in trial.verts],
+                               [tuple(v.index for v in f.verts) for f in trial.faces])
+        assert op.limit_snapshot is None
 
 
 # Pull each corner and edge through the inset height. Blender's choice
