@@ -16,6 +16,36 @@ class EdgeGrab:
     offset: bpy.props.FloatVectorProperty(name="Free Offset", subtype='TRANSLATION', options={'SKIP_SAVE'})
     factor: bpy.props.FloatProperty(name="Slide Factor", min=-1, max=1, options={'SKIP_SAVE'})
 
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "grab_mode")
+        if self.grab_mode == 'FREE':
+            layout.prop(self, "offset")
+            return
+        if self.grab_mode == 'SLIDE':
+            layout.prop(self, "factor")
+            if self.vertex:
+                layout.prop(self, "offset", text="Slide Toward")
+            return
+        if not self.vertex:
+            single = getattr(self, 'single_edge', None)
+            if single is None:
+                bm = bmesh.from_edit_mesh(context.edit_object.data)
+                selected = [e for e in bm.edges if e.select]
+                single = len(selected) == 1 and selected[0].is_manifold
+            if single:
+                layout.prop(self, "direction")
+                if self.direction == 'VIEW':
+                    layout.prop(self, "offset", text="Direction Vector")
+                layout.prop(self, "distance")
+                layout.prop(self, "parallel")
+                return
+        layout.prop(self, "offset", text="Local Offset")
+        if not any(self.offset):
+            layout.prop(self, "distance", text="Normal Distance")
+        elif self.vertex and self.adaptive:
+            layout.prop(self, "weld")
+
     def invoke(self, context, event):
         self.grab_mode = 'PUSH'
         self.patch = False

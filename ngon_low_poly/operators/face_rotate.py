@@ -23,6 +23,13 @@ class RotationDrag(PlaneDrag):
     hint = "X/Y/Z: local axis   D: dynamic   "
     amount_property = "angle"
 
+    def draw(self, context):
+        self.layout.prop(self, "angle")
+        self.layout.prop(self, "axis")
+        self.layout.prop(self, "use_center")
+        if not self.use_center:
+            self.layout.prop(self, "pivot")
+
     def drag_center(self):
         return self.face.calc_center_median()
 

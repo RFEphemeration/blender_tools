@@ -67,7 +67,7 @@ class MeshEdit:
             label = self.preview_error or f"Offset {self.distance:+.5g}"
             if hasattr(self, 'mode'):
                 label = f"{self.mode}   M: switch mode   {label}"
-            context.area.header_text_set(label + "   Shift: fine   Enter: accept   Esc: cancel")
+            context.area.header_text_set(label + "   " + gesture.HINT)
         context.area.tag_redraw()
 
     def draw(self, context):

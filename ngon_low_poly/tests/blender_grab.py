@@ -56,6 +56,23 @@ from mathutils import Matrix
 from types import SimpleNamespace as NS
 from ngon_low_poly.operators.projection import DragView, cursor_offset
 from ngon_low_poly.operators.edge_grab import EdgeGrab
+from ngon_low_poly.operators.face_rotate import RotationDrag
+
+def fields(draw, **properties):
+    keys = []
+    layout = NS(prop=lambda op, name, **kw: keys.append(name))
+    draw(NS(layout=layout, **properties), None)
+    return keys
+
+assert fields(EdgeGrab.draw, grab_mode='SLIDE', vertex=False) == ['grab_mode', 'factor']
+assert fields(EdgeGrab.draw, grab_mode='SLIDE', vertex=True) == ['grab_mode', 'factor', 'offset']
+assert fields(EdgeGrab.draw, grab_mode='FREE') == ['grab_mode', 'offset']
+assert fields(EdgeGrab.draw, grab_mode='PUSH', vertex=False, single_edge=True,
+              direction='X') == ['grab_mode', 'direction', 'distance', 'parallel']
+assert fields(EdgeGrab.draw, grab_mode='PUSH', vertex=True, adaptive=True,
+              offset=(.1,0,0)) == ['grab_mode', 'offset', 'weld']
+assert 'pivot' not in fields(RotationDrag.draw, use_center=True)
+assert 'pivot' in fields(RotationDrag.draw, use_center=False)
 drag = NS(grab_mode='SLIDE', factor=-.25, adaptive=True)
 assert '-25.0%' in EdgeGrab.patch_readout(drag)
 drag.factor = 1

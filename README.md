@@ -72,7 +72,7 @@ the viewport header reads +0.5, then click to confirm. Try **Rotate Face
 Plane** and press X to tilt around the local X axis. The sides should stay
 vertical. Distances, axes and pivot coordinates are in object space.
 
-### Interactive face controls
+### Interactive controls
 
 Merge Faces, Transfer Face Normal, Dissolve and Make Planar apply immediately.
 Adjust settings in the bottom-left **Adjust Last Operation** panel or press
@@ -83,11 +83,19 @@ Corner Slide and Rip use horizontal motion, Shift for fine control and
 Enter or left-click to accept. Rip/Merge starts in merge mode for a pair
 of selected vertices. Press M to switch modes.
 
+F9 shows the settings for the current grab mode. Slide Factor runs from
+zero to one along the chosen rail. For an edge, negative values choose
+the other side. In vertex slide, **Slide Toward** picks a connected edge
+by direction. For vertex push/pull, clear the local offset to adjust
+**Normal Distance** instead.
+
 - Translate by moving horizontally. Right increases the offset.
 - Rotation starts in dynamic mode. Keep the face center visible. The cursor
   starts there and the face normal tilts toward the cursor as you move.
   Moving farther increases the angle (45° at 220 pixels). Returning to the
-  center restores the original plane. No button needs to stay down.
+  center restores the original plane during an unmodified drag. Shift
+  changes the effective cursor position for precision work. No button
+  needs to stay down.
 - Press X, Y or Z to rotate around a local axis using horizontal motion.
   Repeat the axis key or press D to return to dynamic tilt. Shift slows
   subsequent movement without changing the current angle.
@@ -258,12 +266,12 @@ confirmation.
 
 ### Moving and rotating a crease
 
-Select one edge between two non-coplanar faces. The two supporting planes
-move as a pair, preserving their angle. Other corners of those faces can
-move too. The remaining face planes stay fixed.
+Select one edge shared by two faces. Rotation and parallel movement
+require a crease. They transform both planes together and preserve their
+angle. Push/pull can also start from a flat seam.
 
-- **Move Edge** pulls an edge out or pushes it in as you drag right or
-  left. Both faces tilt around their far sides. Try a flat seam to create
+- **Move Edge** starts along the bisector in fixed mode. In adaptive
+  mode it follows the cursor. Both faces tilt around their far sides. Try a flat seam to create
   a ridge or valley. In fixed mode, if only triangles meet the endpoints, those triangles
   flex while all other vertices stay fixed. Press **P** on a crease to
   toggle the old parallel move that keeps both normals.
@@ -271,7 +279,7 @@ move too. The remaining face planes stay fixed.
   Moving parallel to the edge does not change its supporting planes.
 - **Rotate Edge** tilts the edge about its midpoint. Move the cursor across
   the edge to tilt it. X, Y and Z switch to fixed local rotation axes.
-  D returns to dynamic rotation.
+  Press the axis again or press D to return to dynamic rotation.
 - The **with Topology Changes** variants allow corner splits and supported
   collapses while keeping the chosen edge. The same island rebuilding and
   attribute limitations as adaptive face rotation apply.
