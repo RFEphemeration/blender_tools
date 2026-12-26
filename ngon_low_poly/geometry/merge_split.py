@@ -1,6 +1,7 @@
 """Keep bent panels around a merged rim from folding through themselves."""
 from mathutils import Vector
 from .constraints import plane, warped
+from .relax import tangent_projector
 from .intersections import closest_intersection
 from .panels import split_bent_panels
 
@@ -92,9 +93,7 @@ def relax_rim(bm, face, target):
         else:
             fixed = [tuple(f.normal) for f in v.link_faces if f not in panels and len(f.verts) > 3]
             if fixed:
-                _, singular, axes = np.linalg.svd(fixed, full_matrices=False)
-                basis = axes[singular > 1e-7]
-                allowed[i] -= basis.T @ basis
+                allowed[i] = tangent_projector(fixed)
     loops = [[ids[v] for v in f.verts] for f in panels]
     triangles = []
     for tri in bm.calc_loop_triangles():
