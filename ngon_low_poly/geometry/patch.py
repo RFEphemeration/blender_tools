@@ -125,6 +125,13 @@ class CornerLayout:
         self.points = [tuple(v.co) for v in self.ids]
         self.groups = {v: (i,) for v, i in self.ids.items()}
 
+    def only_active_moved(self, points, loops):
+        # rebuild() shares the original immutable tuples for fixed corners.
+        return (len(points) == len(self.points) and len(loops) == len(self.rings)
+                and all(tuple(loops.get(i, ())) == ring for i, ring in self.rings.items())
+                and all(p is self.points[i] or i in self.rings[0]
+                        for i, p in enumerate(points)))
+
     def rebuild(self, planes, target, secondary=None, *, alternate=None):
         active = self.faces[0]
         points = self.points.copy()

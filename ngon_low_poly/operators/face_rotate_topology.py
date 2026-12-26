@@ -2,6 +2,7 @@
 from itertools import combinations
 from math import dist
 import bpy
+import bmesh
 from .face_rotate import RotationDrag, FaceRotationDrag
 from .face_translate import TranslationDrag
 from ..geometry.contacts import rim_contacts
@@ -12,6 +13,8 @@ from .island_preview import TransformSession, IslandPreview, SlideSnap
 from ..geometry.constraints import rotation_limit
 from ..geometry.limits import CONTACT
 from ..geometry.planes import dot
+from ..geometry.topology import validate_patch
+from ..geometry.replacement import supported_replacement
 from ..geometry.solid import ConvexSolid
 
 
@@ -30,6 +33,54 @@ class RotationSession(TransformSession):
             self.solid = ConvexSolid([self.planes[f] for f in self.faces[1:]],
                                      pairs=((by_index[i], by_index[j]) for i, j in sorted(pairs)))
 
+    def build_layout(self, points, loops, target):
+        # Only unchanged connectivity and stationary off-panel points can
+        # reuse the displayed island. Rim flips can change either one.
+        if self.warped or not self.layout.only_active_moved(points, loops):
+            return self.build(points, loops, target)
+        candidate = supported_replacement(points, loops, self.supports, {0: target},
+                                          reconcile=False)
+        layout = self.layout
+        ring = layout.rings[0]
+        reuse = self.coordinate_result is not None and self.coordinate_result[0] is self.preview
+        if reuse:
+            verts, faces = self.coordinate_result
+            previous = [verts[i].co.copy() for i in ring]
+            indices = {layout.face_ids[f] for v in self.faces[0].verts for f in v.link_faces}
+        else:
+            # A native copy keeps custom data on all four mesh domains.
+            copy = bmesh.ops.duplicate(self.bm, geom=self.elements)
+            # Returning from a split duplicates the hidden source island.
+            if self.preview:
+                for elem in copy['geom']:
+                    elem.hide = False
+            verts = [copy['vert_map'][v] for v in layout.ids]
+            faces = {i: copy['face_map'][f] for i, f in enumerate(self.faces)}
+            indices = faces.keys()
+        try:
+            for i in ring:
+                verts[i].co = candidate.points[i]
+            for i in indices:
+                candidate.validate_face(i, faces[i])
+            if reuse:
+                # All remaining faces, supports and edge lengths were
+                # validated on the first sample and have not changed.
+                edges = {e for i in ring for e in verts[i].link_edges}
+                validate_patch(edges, (faces[i] for i in indices), {})
+            else:
+                candidate.validate_surface(verts, faces, self.closed)
+        except Exception:
+            if reuse:
+                for i, co in zip(ring, previous):
+                    verts[i].co = co
+                for i in indices:
+                    faces[i].normal_update()
+            else:
+                self.delete(verts)
+            raise
+        self.coordinate_result = verts, faces
+        return self.coordinate_result
+
     def translate(self, distance):
         active = self.faces[0]
         target = self.planes[active].translated(distance)
@@ -42,9 +93,11 @@ class RotationSession(TransformSession):
             for v in active.verts for e in v.link_edges if e not in active.edges
         ):
             points, faces = clip_slide(self.faces, active.verts, target, 0)
+        elif self.solid:
+            points, faces = self.solid.cut(target)
         else:
-            points, faces = (self.solid.cut(target) if self.solid else
-                             self.layout.rebuild(self.planes, target))
+            points, faces = self.layout.rebuild(self.planes, target)
+            return self.build_layout(points, faces, target)
         return self.build(points, faces, target)
 
     def generate(self, target, distance=None):
@@ -63,6 +116,8 @@ class RotationSession(TransformSession):
                       if i in moving else self.original.find(point)[2])
             if travel > self.limit:
                 raise ValueError("Rotation exceeds the corner travel limit")
+        if not self.solid:
+            return self.build_layout(points, faces, target)
         return self.build(points, faces, target)
 
 

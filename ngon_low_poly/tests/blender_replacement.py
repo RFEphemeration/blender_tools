@@ -90,6 +90,32 @@ panel = min(bm.faces, key=lambda f: (f.calc_center_median() - Vector((0, 0, 1)))
 bmesh.ops.inset_individual(bm, faces=[panel], thickness=.02, depth=-.025)
 bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if f.normal.z < -.5])
 index_mesh(bm)
+# Distinct IDs expose data dropped or blended on unchanged elements.
+panel_index = panel.index
+vid = bm.verts.layers.int.new("corner_id")
+eid = bm.edges.layers.int.new("edge_id")
+fid = bm.faces.layers.int.new("panel_id")
+uv = bm.loops.layers.uv.new("UVMap")
+for seq, layer in ((bm.verts, vid), (bm.edges, eid), (bm.faces, fid)):
+    for i, elem in enumerate(seq):
+        elem[layer] = i + 1
+for face in bm.faces:
+    for i, loop in enumerate(face.loops):
+        loop[uv].uv = (i * .25, face[fid] * .125)
+    face.material_index = face[fid] % 3
+for edge in bm.edges:
+    edge.seam = bool(edge[eid] % 2)
+
+
+def attributes(faces):
+    return {f[fid]: (f.material_index, tuple(
+        (l.vert[vid], l.edge[eid], l.edge.seam, tuple(l[uv].uv)) for l in f.loops))
+        for f in faces}
+
+
+index_mesh(bm)
+panel = bm.faces[panel_index]
+source_data = attributes(bm.faces)
 panel.select_set(True)
 bm.faces.active = panel
 bm.select_history.add(panel)
@@ -97,12 +123,28 @@ original = snapshot(bm)
 session = RotationSession(bm, panel)
 assert not session.convex
 layout = session.layout
+displayed = None
 for angle in (.01, -.02, .015, .01):
     target = session.planes[panel].rotated((1, .4, 0), panel.calc_center_median(), angle)
     points, loops = layout.rebuild(session.planes, target)
     result = session.generate(target)
     session.show(result)
     assert session.layout is layout
+    assert result[0] is session.preview and result is session.coordinate_result
+    if displayed is not None:
+        assert result[0] is displayed
+    displayed = result[0]
+    assert attributes(result[1].values()) == source_data
+    before_failure = snapshot(bm)
+    bad = points.copy()
+    bad[loops[0][0]] = bad[loops[0][1]]
+    try:
+        session.build_layout(bad, loops, target)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Accepted collapsed preview edge")
+    assert snapshot(bm) == before_failure
     assert all(e.is_manifold for v in result[0] for e in v.link_edges)
     assert set(result[1]) == set(loops)
     for i, ring in loops.items():
@@ -121,8 +163,16 @@ for dz in (.001, -.001, .001):
     assert all(candidate.loops[i] == ring for i, ring in layout.rings.items()
                if moved not in session.faces[i].verts)
     session.show(session.stage(candidate))
+    session.show(session.generate(target))
+    assert all(not v.hide for v in session.preview)
+    assert not bm.faces.active.hide and bm.faces.active.select
 session.restore()
 assert snapshot(bm) == original
+assert attributes(bm.faces) == source_data
+session.show(session.generate(target))
+session.finish()
+assert attributes(bm.faces) == source_data
+assert bm.faces.active == bm.select_history.active
 bm.free()
 print("Concave mixed-panel replay and cancel passed")
 

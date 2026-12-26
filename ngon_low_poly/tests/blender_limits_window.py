@@ -416,6 +416,64 @@ def scenario():
     yield
     assert state() == result
     print('Numeric G, GG, GGG, correction, undo and redo passed', flush=True)
+    # A recessed panel takes the general solver's coordinate-only path.
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add()
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='FACE')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bm = mesh()
+        panel = max(bm.faces, key=lambda f: f.normal.z)
+        bmesh.ops.inset_individual(bm, faces=[panel], thickness=.3, depth=-.2)
+        bm.faces.active = panel
+        panel.select_set(True)
+        bm.select_history.add(panel)
+        layer = bm.edges.layers.int.new("planar_test")
+        for i, edge in enumerate(bm.edges):
+            edge[layer] = i + 1
+        bm.normal_update()
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        bpy.ops.ed.undo_push(message='Recessed panel')
+    yield
+
+    def panel_state():
+        current = mesh()
+        layer = current.edges.layers.int['planar_test']
+        tags = sorted((e[layer], sorted(tuple(v.co) for v in e.verts)) for e in current.edges)
+        return state(), tags, current.select_history.active == current.faces.active
+
+    initial = panel_state()
+    for action in ('ESC', 'RET'):
+        send('MOUSEMOVE')
+        yield
+        with override():
+            assert bpy.ops.mesh.ngon_translate_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+        yield
+        send('MOUSEMOVE', 4)
+        yield
+        shown = mesh().faces.active
+        height = shown.calc_center_median().z
+        send('MOUSEMOVE', 9)
+        yield
+        assert shown.is_valid and shown == mesh().faces.active
+        assert shown.calc_center_median().z > height
+        send(action, 9)
+        yield
+        if action == 'ESC':
+            assert panel_state() == initial
+    result = panel_state()
+    assert result != initial and result[-1]
+    assert [i for i, _ in result[1]] == [i for i, _ in initial[1]]
+    with override():
+        bpy.ops.ed.undo()
+    yield
+    assert panel_state() == initial
+    with override():
+        bpy.ops.ed.redo()
+    yield
+    assert panel_state() == result
+    print('Reused panel attributes, selection, cancel, undo and redo passed', flush=True)
     print('Window limits test passed', flush=True)
 
 

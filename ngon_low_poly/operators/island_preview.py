@@ -26,6 +26,7 @@ def island(active):
 
 class IslandSession:
     active_index = 0
+    coordinate_result = None
 
     def __init__(self, bm, active):
         self.bm = bm
@@ -62,12 +63,17 @@ class IslandSession:
         return candidate.build(self.bm, closed=self.closed)
 
     def delete(self, verts):
+        if self.coordinate_result is not None and verts is self.coordinate_result[0]:
+            self.coordinate_result = None
         discard(self.bm, verts)
 
     def source(self, idx):
         return self.faces[idx]
 
     def show(self, result):
+        if result is not None and result[0] is self.preview:
+            return
+
         self.delete(self.preview)
         self.preview = []
         if result is None:
@@ -75,6 +81,15 @@ class IslandSession:
             return
         verts, faces = result
         self.preview = verts
+        if result is not self.coordinate_result:
+            self.transfer_attributes(verts, faces)
+        for elem in self.elements:
+            elem.select = False
+            elem.hide = True
+        self.bm.select_history.clear()
+        self.select_result(faces)
+
+    def transfer_attributes(self, verts, faces):
         sources = {face: self.source(source_index(idx))
                    for idx, face in faces.items()}
         for edge in {e for v in verts for e in v.link_edges}:
@@ -86,11 +101,6 @@ class IslandSession:
             face.material_index = src.material_index
             face.smooth = src.smooth
             face.copy_from_face_interp(src)
-        for elem in self.elements:
-            elem.select = False
-            elem.hide = True
-        self.bm.select_history.clear()
-        self.select_result(faces)
 
     def select_result(self, faces):
         active = faces[self.active_index]
@@ -120,6 +130,7 @@ class IslandSession:
 
     def finish(self):
         if self.preview:
+            self.coordinate_result = None
             self.delete(self.verts)
             self.preview = []
             active = self.bm.faces.active
@@ -193,7 +204,7 @@ class SlideSnap:
 
 class IslandPreview:
     def try_amount(self, value):
-        if self.result is not None:
+        if self.result is not None and self.result[0] is not self.session.preview:
             self.session.delete(self.result[0])
         setattr(self, self.amount_property, value)
         self.result = None

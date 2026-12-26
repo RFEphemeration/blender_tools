@@ -28,6 +28,19 @@ class Replacement:
     supports: dict
     check_faces: set
 
+    def validate_face(self, idx, face):
+        face.normal_update()
+        expected = self.supports[idx]
+        if expected is not None and dot(face.normal, expected.normal) < 0.99999:
+            raise ValueError("Reversed face")
+
+    def validate_surface(self, verts, faces, closed):
+        edges = {e for v in verts for e in v.link_edges}
+        if any(not v.is_manifold for v in verts) or (closed and
+                any(not e.is_manifold for e in edges)):
+            raise ValueError("Invalid corner fan")
+        validate_patch(edges, (faces[k] for k in self.check_faces), {})
+
     def build(self, bm, *, closed):
         """Stage a disconnected candidate. A failed check leaves no geometry."""
         verts = []
@@ -37,16 +50,9 @@ class Replacement:
             new = {}
             for idx, ids in self.loops.items():
                 f = bm.faces.new([verts[i] for i in ids])
-                f.normal_update()
-                expected = self.supports[idx]
-                if expected is not None and dot(f.normal, expected.normal) < 0.99999:
-                    raise ValueError("Reversed face")
+                self.validate_face(idx, f)
                 new[idx] = f
-            edges = {e for v in verts for e in v.link_edges}
-            if any(not v.is_manifold for v in verts) or (closed and
-                    any(not e.is_manifold for e in edges)):
-                raise ValueError("Invalid corner fan")
-            validate_patch(edges, (new[k] for k in self.check_faces), {})
+            self.validate_surface(verts, new, closed)
             return verts, new
         except Exception:
             discard(bm, verts)
