@@ -6,7 +6,7 @@ from mathutils import Vector
 from .common import check_mesh
 from .planarize import relax_planes
 from ..geometry.constraints import warped
-from ..geometry.panels import partition
+from ..geometry.panels import partition, split_panel
 from ..geometry.topology import commit, index_mesh
 
 
@@ -116,16 +116,7 @@ def patch_move(bm, mode, offset, amount, adaptive, flatten=True, vertex=False, w
         co = {v: v.co for v in original}
         for face, tris in triangles.items():
             parts = partition(list(face.verts), tris, co, verts, original=original)
-            # Insert only the retained diagonals, preserving boundary data.
-            panels = [face]
-            for part in parts:
-                for a, b in zip(part, part[1:] + part[:1]):
-                    if bm.edges.get((a, b)) is None:
-                        panel = next((p for p in panels if a in p.verts and b in p.verts), None)
-                        if panel is None:
-                            raise ValueError("Unable to split bent panel")
-                        new, _ = bmesh.utils.face_split(panel, a, b)
-                        panels.append(new)
+            split_panel(bm, face, parts)
     elif bent:
         relax_planes(bm, [f.index for f in faces], True, pinned=verts)
 

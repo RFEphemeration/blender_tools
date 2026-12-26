@@ -1,4 +1,5 @@
 """Partition a bent polygon without exposing every tessellation edge."""
+import bmesh
 from mathutils.geometry import normal
 
 
@@ -65,3 +66,20 @@ def partition(ring, triangles, co, moving, *, keep_stationary=False, original=No
                 break
         pieces.append(part)
     return pieces
+
+
+def split_panel(bm, face, parts):
+    """Insert retained diagonals on the original face, preserving boundary data."""
+    panels = [face]
+    for part in parts:
+        for a, b in zip(part, part[1:] + part[:1]):
+            edge = bm.edges.get((a, b))
+            if edge and any(f in panels for f in edge.link_faces):
+                continue
+            panel = next((p for p in panels if a in p.verts and b in p.verts), None)
+            if edge or panel is None:
+                raise ValueError("Cannot insert a diagonal across another panel")
+            new, _ = bmesh.utils.face_split(panel, a, b)
+            if new is None:
+                raise ValueError("Cannot split bent panel")
+            panels.append(new)

@@ -1,9 +1,8 @@
 """Keep bent panels around a merged rim from folding through themselves."""
-import bmesh
 from mathutils import Vector
 from .constraints import plane, warped
 from .intersections import closest_intersection
-from .panels import partition
+from .panels import partition, split_panel
 
 
 def fit_merge_boundary(bm, face, target):
@@ -74,12 +73,5 @@ def fit_merge_boundary(bm, face, target):
         f.normal_update()
         if not warped(f):
             continue
-        pieces = [f]
-        for tri in partition(list(f.verts), parts, co, moved, original=original):
-            for a,b in zip(tri, tri[1:]+tri[:1]):
-                if bm.edges.get((a,b)) is None:
-                    panel = next((p for p in pieces if a in p.verts and b in p.verts), None)
-                    if panel is None:
-                        raise ValueError("Cannot split neighboring polygon")
-                    new, _ = bmesh.utils.face_split(panel, a, b)
-                    pieces.append(new)
+        parts = partition(list(f.verts), parts, co, moved, original=original)
+        split_panel(bm, f, parts)
