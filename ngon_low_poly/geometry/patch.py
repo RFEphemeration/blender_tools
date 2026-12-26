@@ -135,5 +135,5 @@ def rebuild(faces, planes, target, secondary=None, *, alternate=None):
             ids.extend(chain(groups[v], set(loop.link_loop_prev.edge.link_faces),
                              set(loop.edge.link_faces)))
         loops[index] = ids
-    resolve_rim(faces, planes, target, groups, points, loops)
+    resolve_rim(faces, planes, target, groups, points, loops, secondary)
     return points, loops

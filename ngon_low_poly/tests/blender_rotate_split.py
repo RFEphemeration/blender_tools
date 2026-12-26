@@ -42,7 +42,16 @@ for axis in [(1,0,0), (0,1,0), (0,0,1)]:
         target = plane(f).rotated(axis, f.calc_center_median(), angle)
         session.show(session.generate(target))
     session.restore()
-assert bpy.ops.mesh.ngon_rotate_topology(angle=-.1, axis=(1,0,0)) == {'FINISHED'}
+pivot = f.calc_center_median()
+for angle in (.1, -.2, .2, -.2, .2, -.2):
+    assert bpy.ops.mesh.ngon_rotate_topology(
+        axis=(1,0,0), angle=angle, pivot=pivot, use_center=False) == {'FINISHED'}
+    index_mesh(bm)
+    validate(bm, {})
+    assert (len(bm.verts), len(bm.faces)) == (31, 23)
+    assert len(bm.faces.active.verts) == (4 if angle > 0 else 3)
+    assert min(e.calc_length() for e in bm.faces.active.edges) > .01
+print("Repeated rim and outgoing edge reversals passed")
 bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
 index_mesh(bm)
 validate(bm, {})

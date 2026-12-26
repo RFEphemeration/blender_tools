@@ -1,44 +1,72 @@
 """Local edge contacts shared by plane edits and endpoint fits."""
-from .limits import CONTACT, SHORT_EDGE, contact_radius
+from .limits import CONTACT, contact_radius
 from mathutils import Vector
 from .intersections import closest_intersection
 
 
-def resolve_rim(faces, planes, target, groups, points, loops):
-    """Exchange the shared plane pair when a short rim edge passes through zero."""
+def contact_point(edge, active, planes):
+    """Stationary apex at which this edge can change its incident faces."""
+    if not edge.is_manifold or any(len(v.link_faces) != 3 for v in edge.verts):
+        return None
+    fixed = {f for v in edge.verts for f in v.link_faces if f != active}
+    if len(fixed) != 3:
+        return None
+    a, b, c = sorted(fixed, key=lambda f: f.index)
+    if abs(a.normal.cross(b.normal).dot(c.normal)) < 1e-8:
+        return None
+    return Vector(closest_intersection(edge.verts[0].co, [planes[a], planes[b], planes[c]]))
+
+
+def resolve_rim(faces, planes, target, groups, points, loops, secondary=None):
+    """Exchange the shared plane pair on a verified crossing, in either direction."""
     active = faces[0]
+    def support(face):
+        return target if face == active else planes[face]
+
     used = set()
     collapsed = {}
-    for loop in active.loops:
-        edge = loop.edge
-        a, b = loop.vert, loop.link_loop_next.vert
+    # An edge on the moving face becomes an outgoing edge after a flip.
+    # Visit both kinds so a subsequent drag can reverse that transition.
+    edges = dict.fromkeys(active.edges)
+    edges.update(dict.fromkeys(e for v in active.verts for e in v.link_edges))
+    for edge in edges:
         if (not edge.is_manifold or
                 any(v in used or len(v.link_faces) != 3 or len(groups[v]) != 1
-                    for v in (a, b))):
+                    for v in edge.verts)):
             continue
+        # A crease edit can also move one of the supposed fixed supports.
+        if secondary is not None and any(secondary in v.link_faces for v in edge.verts):
+            continue
+        loop = edge.link_loops[0]
+        a, b = loop.vert, loop.link_loop_next.vert
         i, j = next(iter(groups[a])), next(iter(groups[b]))
         delta = Vector(points[j])-Vector(points[i])
         if delta.length <= CONTACT:
             collapsed[j] = i
             used.update((a, b))
             continue
-        if edge.calc_length() > SHORT_EDGE or delta.dot(b.co-a.co) >= 0:
+        if delta.dot(b.co-a.co) >= 0:
             continue
-        opposite = loop.link_loop_radial_next.face
-        left, = set(a.link_faces) - {active, opposite}
-        right, = set(b.link_faces) - {active, opposite}
-        if left == right or min(len(active.verts), len(opposite.verts)) <= 3:
+        first, second = loop.face, loop.link_loop_radial_next.face
+        left, = set(a.link_faces) - {first, second}
+        right, = set(b.link_faces) - {first, second}
+        if left == right or min(len(first.verts), len(second.verts)) <= 3:
             continue
-        # The opposing corner stays at the intersection of its three
-        # stationary planes. The new edge runs between the two side panels.
-        sides = (planes[left], planes[right])
-        points[i] = closest_intersection(a.co, (target, *sides))
-        points[j] = closest_intersection(b.co, (planes[opposite], *sides))
-        loops[0].remove(j)
-        loops[faces.index(opposite)].remove(i)
-        first, second = loops[faces.index(left)], loops[faces.index(right)]
-        first.insert(first.index(i), j)
-        second.insert(second.index(j), i)
+        apex = contact_point(edge, active, planes)
+        if apex is None:
+            continue
+        before = active.normal.dot(apex - active.calc_center_median())
+        after = Vector(target.normal).dot(apex) - target.offset
+        if before * after > 0 and abs(before) > CONTACT:
+            continue
+        sides = (support(left), support(right))
+        points[i] = closest_intersection(a.co, (support(first), *sides))
+        points[j] = closest_intersection(b.co, (support(second), *sides))
+        loops[faces.index(first)].remove(j)
+        loops[faces.index(second)].remove(i)
+        left_ring, right_ring = loops[faces.index(left)], loops[faces.index(right)]
+        left_ring.insert(left_ring.index(i), j)
+        right_ring.insert(right_ring.index(j), i)
         used.update((a, b))
 
     if collapsed:
@@ -94,12 +122,6 @@ def alternate_split(vertex, active, target, planes, corners):
 def rim_contacts(active, planes):
     """Vertices exposed when a translating rim edge shrinks to a point."""
     for edge in active.edges:
-        if not edge.is_manifold or any(len(v.link_faces) != 3 for v in edge.verts):
-            continue
-        fixed = {f for v in edge.verts for f in v.link_faces if f != active}
-        if len(fixed) != 3:
-            continue
-        a, b, c = sorted(fixed, key=lambda f: f.index)
-        if abs(a.normal.cross(b.normal).dot(c.normal)) < 1e-8:
-            continue
-        yield Vector(closest_intersection(edge.verts[0].co, [planes[a], planes[b], planes[c]]))
+        point = contact_point(edge, active, planes)
+        if point is not None:
+            yield point
