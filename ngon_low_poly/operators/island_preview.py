@@ -43,17 +43,22 @@ class IslandSession:
         self.solid = None
         self.closed = all(e.is_manifold for e in self.edges)
 
-    def flex_patch(self, moves):
+    def flex_patch(self, moves, collapse=None):
         """Split only panels that would otherwise warp at a moved endpoint."""
-        verts = list(self.verts)
+        collapse = collapse or {}
+        verts = [v for v in self.verts if v not in collapse]
         ids = {v: i for i, v in enumerate(verts)}
         points = [moves.get(v, v.co) for v in verts]
         co = dict(zip(verts, points))
+        for v, dest in collapse.items():
+            ids[v] = ids[dest]
+            co[v] = co[dest]
         moving = set(moves)
+        moving.update(collapse)
         loops = {i: [ids[v] for v in f.verts] for i, f in enumerate(self.faces)}
         overrides = {}
         for i, face in enumerate(self.faces):
-            if not any(v in moves for v in face.verts):
+            if moving.isdisjoint(face.verts):
                 continue
             ring = list(face.verts)
             if len(ring) > 3:
@@ -66,11 +71,16 @@ class IslandSession:
             else:
                 triangles = [ring]
             for tri in triangles:
+                if len({ids[v] for v in tri}) < 3:
+                    continue
                 a, b, c = (co[v] for v in tri)
                 x, y, z = (v.co for v in tri)
                 if (b-a).cross(c-a).dot((y-x).cross(z-x)) <= 0:
                     raise ValueError("Triangle flipped")
             parts = partition(ring, triangles, co, moving, keep_stationary=face in self.warped)
+            if any(v in collapse and collapse[v] in ring for v in ring):
+                parts = [tri for tri in triangles if len({ids[v] for v in tri}) == 3]
+                del loops[i]
             # Keep selection on the piece that owns the moved edge.
             parts.sort(key=lambda piece: not moving.issubset(piece))
             for part, piece in enumerate(parts):

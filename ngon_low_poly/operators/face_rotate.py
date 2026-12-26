@@ -7,6 +7,7 @@ from .interactive import PlaneDrag
 from .common import selected
 from ..geometry.planes import Plane
 from ..geometry.constraints import plane, rotation_limit
+from .interactive import FaceLocalFit
 
 
 class RotationDrag(PlaneDrag):
@@ -84,7 +85,7 @@ class RotationDrag(PlaneDrag):
             return f"Dynamic tilt {degrees(self.angle):.2f}°"
         return f"Rotate local {self.axis_name} {degrees(self.angle):+.2f}°"
 
-class FaceRotationDrag(RotationDrag):
+class FaceRotationDrag(FaceLocalFit, RotationDrag):
     """Recompute the first contact from the input mesh on every drag."""
     adaptive = False
 

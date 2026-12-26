@@ -11,6 +11,23 @@ def rotation_limit(face):
     return 10 * max(e.calc_length() for e in face.edges)
 
 
+def local_face_moves(face, target, twisted, limit=None):
+    """Fit the moving rim without treating warped neighbors as exact planes."""
+    from mathutils import Vector
+    if face.normal.dot(Vector(target.normal)) <= 0:
+        raise ValueError("Rotation would reverse the face")
+    supports = {f: plane(f) for v in face.verts for f in v.link_faces
+                if f != face and f not in twisted and len(f.verts) > 3}
+    moves = {}
+    for v in face.verts:
+        fixed = [supports[f] for f in v.link_faces if f in supports]
+        point = Vector(closest_intersection(v.co, [target, *fixed]))
+        if limit is not None and (point-v.co).length > limit:
+            raise ValueError("Rotation exceeds the corner travel limit")
+        moves[v] = point
+    return moves
+
+
 def warped(face):
     if len(face.verts) <= 3:
         return False

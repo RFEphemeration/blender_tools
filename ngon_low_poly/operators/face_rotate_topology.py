@@ -2,14 +2,15 @@
 from itertools import combinations
 from math import dist
 import bpy
+from mathutils import Vector
 from mathutils.kdtree import KDTree
 from .face_rotate import RotationDrag, FaceRotationDrag
 from .face_translate import TranslationDrag
 from ..geometry.slide import clip_slide
 from .common import selected
 from .island_preview import IslandSession, IslandPreview
-from ..geometry.constraints import rotation_limit
-from ..geometry.patch import rebuild
+from ..geometry.constraints import rotation_limit, local_face_moves
+from ..geometry.patch import CornerFanError, rebuild
 from ..geometry.planes import dot
 from ..geometry.solid import ConvexSolid
 
@@ -39,6 +40,10 @@ class RotationSession(IslandSession):
     def translate(self, distance):
         active = self.faces[0]
         target = self.planes[active].translated(distance)
+        return self.generate(target, distance=distance)
+
+    def rebuild_translation(self, target, distance):
+        active = self.faces[0]
         if self.closed and distance < 0 and all(
             dot(target.normal, e.other_vert(v).co) < self.planes[active].offset - 1e-6
             for v in active.verts for e in v.link_edges if e not in active.edges
@@ -49,7 +54,47 @@ class RotationSession(IslandSession):
                              rebuild(self.faces, self.planes, target))
         return self.build(points, faces, target)
 
-    def generate(self, target):
+    def generate(self, target, distance=None):
+        try:
+            if distance is not None:
+                return self.rebuild_translation(target, distance)
+            return self.rebuild_rotation(target)
+        except ValueError as exc:
+            active = self.faces[0]
+            # A previous rotation can leave a fully planar but still
+            # ambiguous fan of triangles around the same selected corner.
+            twisted = any(f in self.warped for v in active.verts for f in v.link_faces)
+            crowded = any(len(v.link_faces) > 3 for v in active.verts)
+            if self.solid or not (twisted or crowded or isinstance(exc, CornerFanError)):
+                raise
+            normal = Vector(target.normal)
+            if normal.dot(active.normal) <= 0:
+                raise
+            try:
+                moves = local_face_moves(active, target, self.warped, self.limit)
+                return self.flex_patch(moves)
+            except ValueError:
+                # Near-parallel supporting planes can send the corner far
+                # beyond the next edge. Split only the newly bent panels
+                # instead of insisting that those supports stay fixed.
+                moves = {v: v.co + normal*(target.offset-normal.dot(v.co)) for v in active.verts}
+                if any((point-v.co).length > self.limit for v, point in moves.items()):
+                    raise
+                try:
+                    return self.flex_patch(moves)
+                except ValueError:
+                    collapse = {}
+                    for v in active.verts:
+                        for edge in v.link_edges:
+                            other = edge.other_vert(v)
+                            if (other not in moves and edge.is_manifold
+                                    and edge.calc_length() < max(4e-6, self.limit*1e-6)):
+                                collapse[other] = v
+                    if not collapse:
+                        raise
+                    return self.flex_patch(moves, collapse)
+
+    def rebuild_rotation(self, target):
         points, faces = (self.solid.cut(target) if self.solid else
                          rebuild(self.faces, self.planes, target))
         # A split creates corners without a one-to-one source. Measure

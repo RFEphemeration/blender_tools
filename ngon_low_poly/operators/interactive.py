@@ -1,8 +1,36 @@
 """Shared modal controls for plane edits."""
 import bmesh
 from .common import MeshEdit, selected, check_mesh, change_plane
-from ..geometry.constraints import affected_vertices, fit
+from ..geometry.constraints import affected_vertices, fit, warped, local_face_moves
 from ..geometry.topology import index_mesh, validate_patch
+
+
+class FaceLocalFit:
+    """A local alternative when the original neighboring planes conflict."""
+    def capture_geometry(self):
+        super().capture_geometry()
+        self.twisted = {f for v in self.face.verts for f in v.link_faces
+                        if f != self.face and warped(f)}
+
+    def try_amount(self, value):
+        if super().try_amount(value):
+            return True
+        if not self.twisted and sum(len(v.link_faces) > 3 for v in self.face.verts) < 2:
+            return False
+        self.restore()
+        try:
+            moves = local_face_moves(self.face, self.target(self.face), self.twisted,
+                                     self.travel_limit(self.face))
+            for v, co in moves.items():
+                v.co = co
+            touched = {f for v in moves for f in v.link_faces}
+            for f in touched:
+                f.normal_update()
+            validate_patch(self.edges, touched, self.normals,
+                           {f.index for f in touched - self.twisted})
+            return True
+        except ValueError:
+            return False
 
 
 class PlaneDrag(MeshEdit):

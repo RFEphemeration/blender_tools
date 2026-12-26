@@ -6,6 +6,10 @@ from .planes import dot, add, scale, cross
 from .solid import boundary_lines
 
 
+class CornerFanError(ValueError):
+    """The incident planes cannot be reconnected into a unique fan."""
+
+
 def split_fan(vertex, active, target, planes):
     """Triangulate the cyclic list of incident planes, not the mesh faces.
 
@@ -42,7 +46,7 @@ def split_fan(vertex, active, target, planes):
 
     _, corners = solve(0, len(ring)-1)
     if not corners:
-        raise ValueError("No compatible intersection across the corner fan")
+        raise CornerFanError("No compatible intersection across the corner fan")
     # Several stationary planes can still meet at the original apex.
     result = []
     for co, incident in corners:
@@ -92,12 +96,16 @@ def corner_points(vertex, active, target, planes):
 def chain(children, incoming, outgoing):
     if len(children) == 1:
         return list(children)
-    start, = [i for i, fs in children.items() if incoming <= fs]
-    end, = [i for i, fs in children.items() if outgoing <= fs]
+    def unique(options):
+        if len(options) != 1:
+            raise CornerFanError("Cannot reconnect the split corner unambiguously")
+        return options[0]
+    start = unique([i for i, fs in children.items() if incoming <= fs])
+    end = unique([i for i, fs in children.items() if outgoing <= fs])
     path = [start]
     while path[-1] != end:
-        adjacent, = [i for i, fs in children.items()
-                     if i not in path and len(fs & children[path[-1]]) >= 2]
+        adjacent = unique([i for i, fs in children.items()
+                           if i not in path and len(fs & children[path[-1]]) >= 2])
         path.append(adjacent)
     return path
 

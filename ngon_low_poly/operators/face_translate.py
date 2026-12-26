@@ -1,5 +1,5 @@
 import bpy
-from .interactive import PlaneDrag
+from .interactive import FaceLocalFit, PlaneDrag
 from ..geometry.constraints import plane
 
 
@@ -24,6 +24,14 @@ class TranslationDrag(PlaneDrag):
         return plane(face).translated(self.distance)
 
 
-class FaceTranslate(TranslationDrag, bpy.types.Operator):
+class FaceTranslate(FaceLocalFit, TranslationDrag, bpy.types.Operator):
     bl_idname = "mesh.ngon_translate"
     bl_label = "Translate Face Along Normal"
+
+    def apply_edit(self, bm):
+        self.bm = bm
+        self.face = self.reference_face(bm)
+        self.capture_geometry()
+        if not self.try_amount(self.distance):
+            self.restore()
+            raise ValueError("Translation exceeds the available travel")
