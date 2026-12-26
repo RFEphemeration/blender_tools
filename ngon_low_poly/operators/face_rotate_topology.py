@@ -114,36 +114,44 @@ class AdaptiveTranslationDrag(SlideSnap, IslandPreview, TranslationDrag):
         n, d = self.session.planes[self.face]
         solid = self.session.solid
         self.outward = solid.support_offset(n) - d if solid else float("inf")
-        self.showing_limit = False
+        self.showing_limit = None
         self.contacts = [(dot(n, v.co)-d, v.co.copy()) for v in self.session.verts
                          if v not in self.face.verts]
+        # The opposite end of a convex sweep is an original vertex, not
+        # an extrapolated intersection of the moving rim's supports.
+        self.inward = min((gap for gap, _ in self.contacts), default=0) if solid else 0
         self.contacts.extend((dot(n, p)-d, p) for p in rim_contacts(self.face, self.session.planes))
 
-    def beyond_support(self):
-        return (self.outward > CONTACT and self.distance > self.outward + CONTACT
-                and not getattr(self, 'snap_requested', False))
+    def support_limit(self):
+        if getattr(self, 'snap_requested', False):
+            return None
+        if self.outward > CONTACT and self.distance > self.outward + CONTACT:
+            return self.outward - CONTACT
+        if self.inward < -2 * CONTACT and self.distance < self.inward - CONTACT:
+            # Clipping discards points within CONTACT of the cutting plane.
+            return self.inward + 2 * CONTACT
+        return None
 
     def preview(self, context):
-        # A parallel cap beyond every fixed corner cannot intersect the
-        # remaining solid. Reuse only a validated, currently visible cap.
-        beyond = self.beyond_support()
-        if beyond and self.showing_limit:
+        # Reuse only a validated, currently visible cap on the same side.
+        limit = self.support_limit()
+        if limit is not None and limit == self.showing_limit:
             self.distance = self.limit_distance
             self.limited, self.snapped, self.error = True, False, ""
             self.status(context)
             return
-        self.showing_limit = False
+        self.showing_limit = None
         super().preview(context)
-        if beyond and self.limited and self.distance > 0 and not self.error:
+        if limit is not None and self.limited and self.distance * limit > 0 and not self.error:
             self.limit_distance = self.distance
-            self.showing_limit = True
+            self.showing_limit = limit
 
     def resolve_amount(self):
         requested = self.distance
-        if self.beyond_support():
-            # Stay one weld tolerance inside contact. Ill-conditioned
-            # slivers still use the normal validated bracket search.
-            if self.try_amount(self.outward - CONTACT):
+        limit = self.support_limit()
+        if limit is not None:
+            # Ill-conditioned slivers still use the validated bracket search.
+            if self.try_amount(limit):
                 self.limited, self.snapped, self.error = True, False, ""
                 return
             self.distance = requested

@@ -67,6 +67,13 @@ send('MOUSEMOVE', 1)
 assert not tool.limited and not tool.showing_limit and tool.distance < boundary
 send('MOUSEMOVE', 640)
 assert tool.showing_limit
+send('MOUSEMOVE', -4000)
+assert tool.limited and tool.inward < tool.distance < 0
+cap = bm.faces.active
+send('MOUSEMOVE', -5000)
+assert cap.is_valid and cap == bm.faces.active
+send('MOUSEMOVE', 640)
+assert tool.distance == boundary and tool.showing_limit > 0
 send('LEFT_CTRL', 640)
 assert not tool.showing_limit
 assert send('ESC') == {'CANCELLED'}
