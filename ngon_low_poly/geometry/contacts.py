@@ -1,4 +1,5 @@
 """Local edge contacts shared by plane edits and endpoint fits."""
+from bisect import bisect_left, bisect_right
 from .limits import CONTACT, contact_radius
 from mathutils import Vector
 from .intersections import closest_intersection
@@ -125,3 +126,30 @@ def rim_contacts(active, planes):
         point = contact_point(edge, active, planes)
         if point is not None:
             yield point
+
+
+class SlideContacts:
+    """Index vertex events once per drag and group coincident plane offsets."""
+
+    def __init__(self, contacts):
+        self.offsets = []
+        self.groups = []
+        for value, point in sorted(contacts, key=lambda pair: pair[0]):
+            if not value:
+                continue
+            if (not self.offsets or value - self.offsets[-1] > CONTACT
+                    or value * self.offsets[-1] < 0):
+                self.offsets.append(value)
+                self.groups.append([])
+            self.groups[-1].append(point)
+
+    def nearby(self, requested, radius, limit=8):
+        # Bound the number of mesh trials by distinct planes. A row of
+        # remote vertices at one height must not exhaust the trial budget.
+        lo = bisect_left(self.offsets, requested-radius)
+        hi = bisect_right(self.offsets, requested+radius)
+        middle = bisect_left(self.offsets, requested, lo, hi)
+        window = range(max(lo, middle-limit), min(hi, middle+limit))
+        candidates = (i for i in window if self.offsets[i]*requested > 0)
+        for i in sorted(candidates, key=lambda i: abs(self.offsets[i]-requested))[:limit]:
+            yield self.offsets[i], self.groups[i]

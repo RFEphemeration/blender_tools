@@ -2,6 +2,7 @@
 import bmesh
 from mathutils.kdtree import KDTree
 from . import gesture
+from ..geometry.contacts import SlideContacts
 from ..geometry.local_patch import LocalPatch
 from ..geometry.limits import PLANAR
 from ..geometry.solid import supports_island
@@ -146,13 +147,13 @@ class SlideSnap:
         self.snapped = False
         requested = getattr(self, self.amount_property)
         if requested and getattr(self, 'snap_requested', False):
-            candidates = ((abs(value-requested), value, point)
-                          for value, point in self.contacts
-                          if value * requested > 0 and abs(value-requested) <= gesture.SNAP_PIXELS*self.units_per_pixel)
-            for _, value, point in sorted(candidates, key=lambda item: item[0])[:8]:
+            if not isinstance(self.contacts, SlideContacts):
+                self.contacts = SlideContacts(self.contacts)
+            radius = gesture.SNAP_PIXELS * self.units_per_pixel
+            for value, points in self.contacts.nearby(requested, radius):
                 if self.try_amount(value):
                     cap = self.result[1][self.session.active_index]
-                    if any((v.co-point).length <= PLANAR for v in cap.verts):
+                    if any((v.co-p).length <= PLANAR for v in cap.verts for p in points):
                         self.snapped = True
                         self.error = ""
                         self.limited = False

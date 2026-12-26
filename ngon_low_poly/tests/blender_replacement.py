@@ -1,10 +1,13 @@
 """Exercise the shared replacement boundary in background Blender."""
 import sys
+from types import SimpleNamespace as NS
+from mathutils import Vector
 from pathlib import Path
 
 import bmesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from ngon_low_poly.operators.island_preview import SlideSnap
 from ngon_low_poly.geometry.replacement import supported_replacement
 from ngon_low_poly.geometry.topology import index_mesh
 from ngon_low_poly.operators.face_rotate_topology import RotationSession
@@ -76,3 +79,28 @@ split = supported_replacement([], {other: [], fragment: []}, edge.supports,
 assert split.supports[fragment] == split.supports[other] == target
 bm.free()
 print("Replacement staging, fragment supports and rollback passed")
+
+
+class SnapTest(SlideSnap):
+    session = NS(active_index=0)
+    amount_property = 'distance'
+    units_per_pixel = .01
+    snap_requested = True
+
+    def try_amount(self, value):
+        self.trials.append(value)
+        self.distance = value
+        self.result = ([], {0: NS(verts=[NS(co=Vector((1, 0, value)))])})
+        return True
+
+
+for sign in (-1, 1):
+    tool = SnapTest()
+    tool.distance = sign * .3
+    tool.trials = []
+    tool.contacts = [(sign * .3, Vector((2, i, .3))) for i in range(50)]
+    tool.contacts.extend((sign * .35, Vector((i, 0, sign * .35))) for i in range(20, 0, -1))
+    tool.resolve_amount()
+    assert tool.snapped and tool.distance == sign * .35
+    assert tool.trials == [sign * .3, sign * .35]
+print("Dense slide contacts passed")
