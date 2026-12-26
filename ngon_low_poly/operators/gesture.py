@@ -36,3 +36,25 @@ def track_mouse(drag, event):
     mouse = Vector((event.mouse_x, event.mouse_y))
     drag.delta += (mouse - drag.last_mouse) * gain(event)
     drag.last_mouse = mouse
+
+
+_DIGITS = {key: str(i) for i, key in enumerate(
+    "ZERO ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE".split())}
+_DIGITS.update({f"NUMPAD_{i}": str(i) for i in range(10)})
+
+
+def edit_number(text, event):
+    """Return the edited decimal string, or None for unrelated events."""
+    if (event.type == 'MOUSEMOVE' or not pressed(event) or getattr(event, 'ctrl', False)
+            or getattr(event, 'alt', False) or getattr(event, 'oskey', False)):
+        return None
+    key = event.type
+    if key == 'BACK_SPACE':
+        return text[:-1] if text else None
+    if key in {'MINUS', 'NUMPAD_MINUS'}:
+        return text[1:] if text.startswith('-') else '-' + text
+    if key in {'PERIOD', 'NUMPAD_PERIOD', 'COMMA'}:
+        return text if '.' in text else text + '.'
+    if key in _DIGITS:
+        return text + _DIGITS[key] if len(text) < 16 else text
+    return None

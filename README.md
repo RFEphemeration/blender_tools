@@ -48,6 +48,14 @@ at the current mouse position. Each switch discards the previous preview and sta
 | GG | Point toward an incident edge to slide a vertex. Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Hold Ctrl near the endpoint with topology changes enabled to weld on confirmation. |
 | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
 
+During face translation, face or edge rotation, single manifold edge
+push/pull, or Cut and Slide, type a decimal value for an exact preview.
+Distances use local mesh units and angles use degrees. For a dynamic
+direction, drag first or choose X, Y or Z. Minus toggles the sign.
+Backspace edits the value and clearing it restores mouse control.
+Typing overrides snapping. If the requested value exceeds travel,
+edit it or cancel. Enter cannot accept a shorter move by mistake.
+
 Hold Ctrl during adaptive face translation or a planar cut to snap the
 moving plane to a nearby vertex contact. The header shows a successful snap.
 Release Ctrl before confirming to return to the unsnapped position.

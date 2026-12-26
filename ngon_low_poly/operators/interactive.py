@@ -1,4 +1,5 @@
 """Shared modal controls for plane edits."""
+from math import radians
 import bmesh
 from . import gesture
 from .common import MeshEdit, selected, check_mesh, change_plane
@@ -38,6 +39,8 @@ class FaceLocalFit:
 class PlaneDrag(MeshEdit):
     bl_options = {'REGISTER', 'UNDO', 'BLOCKING', 'GRAB_CURSOR_X'}
 
+    number_text = ""
+
     def travel_limit(self, face):
         return None
 
@@ -75,6 +78,7 @@ class PlaneDrag(MeshEdit):
             return {'CANCELLED'}
 
         self.capture_geometry()
+        self.number_text = ""
         self.pixels = 0.0
         self.last_x = event.mouse_x
         self.error = ""
@@ -94,6 +98,13 @@ class PlaneDrag(MeshEdit):
         self.normals = {f: f.normal.copy() for v in self.original for f in v.link_faces}
 
     def status(self, context):
+        if self.number_text:
+            unit = " deg" if self.amount_property == 'angle' else ""
+            label = f"[{self.number_text}{unit}]   {self.readout()}"
+            problem = self.error or ("Outside travel" if self.limited else "")
+            hint = f"{problem}   Esc: cancel" if problem else gesture.CONFIRM_HINT
+            context.area.header_text_set(f"{label}   Backspace: edit   {hint}")
+            return
         context.area.header_text_set(gesture.drag_header(
             self.readout(), controls=self.hint, error=self.error, limited=self.limited))
 
@@ -145,13 +156,51 @@ class PlaneDrag(MeshEdit):
             self.refresh(context)
         context.area.header_text_set(None)
 
+    def preview_number(self, context):
+        text = self.number_text
+        if text in {'-', '.', '-.'}:
+            self.error = "Enter a value"
+        elif self.amount_property == 'depth' and float(text) < 0:
+            self.error = "Use a positive depth"
+        elif self.amount_property == 'angle' and self.axis_name == 'D' and not self.pixels:
+            self.error = "Choose X, Y or Z, or drag to set the tilt"
+        elif getattr(self, 'direction', None) == 'VIEW' and not any(self.offset):
+            self.error = "Choose an axis or drag to set the direction"
+        else:
+            self.snap_requested = False
+            value = float(text)
+            if self.amount_property == 'angle':
+                value = radians(value)
+            setattr(self, self.amount_property, value)
+            self.preview(context)
+            return
+        self.status(context)
+
     def modal(self, context, event):
         if event.type in gesture.CANCEL:
             self.cancel(context)
             return {'CANCELLED'}
-        if self.handle_motion(event):
-            self.preview(context)
-        elif event.type in gesture.CONFIRM and gesture.pressed(event) and not self.error:
+        text = gesture.edit_number(self.number_text, event)
+        if text is not None:
+            if not self.number_text:
+                self.mouse_amount = getattr(self, self.amount_property)
+            self.number_text = text
+            if text:
+                self.preview_number(context)
+            else:
+                self.snap_requested = gesture.snap_held(event)
+                setattr(self, self.amount_property, self.mouse_amount)
+                self.preview(context)
+        elif self.number_text and event.type in gesture.CONTROLS:
+            return {'RUNNING_MODAL'}
+        elif self.handle_motion(event):
+            if self.number_text:
+                self.mouse_amount = getattr(self, self.amount_property)
+                self.preview_number(context)
+            else:
+                self.preview(context)
+        elif (event.type in gesture.CONFIRM and gesture.pressed(event) and not self.error
+              and not (self.number_text and self.limited)):
             if not getattr(self, self.amount_property):
                 self.cancel(context)
                 return {'CANCELLED'}

@@ -318,6 +318,57 @@ def scenario():
     yield
     assert state() == result
     print('Warp warning undo and redo passed', flush=True)
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add()
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='FACE')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bm = mesh()
+        top = max(bm.faces, key=lambda f: f.normal.z)
+        top.select_set(True)
+        bm.faces.active = top
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        bpy.ops.ed.undo_push(message='Numeric panel')
+    yield
+    initial = state()
+
+    def type_keys(*keys):
+        for key in keys:
+            send(key)
+            send(key, value='RELEASE')
+
+    with override():
+        assert bpy.ops.mesh.ngon_translate('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    type_keys('MINUS', 'THREE', 'RET')
+    yield
+    assert mesh().faces.active.calc_center_median().z < -.99
+    type_keys('BACK_SPACE', 'PERIOD', 'TWO', 'NUMPAD_5')
+    yield
+    assert abs(mesh().faces.active.calc_center_median().z - .75) < 1e-5
+    send('ESC')
+    yield
+    assert state() == initial
+    with override():
+        assert bpy.ops.mesh.ngon_rotate_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    type_keys('X', 'ONE', 'FIVE', 'Y')
+    yield
+    n = mesh().faces.active.normal
+    assert abs(n.x - .258819) < 1e-5 and abs(n.y) < 1e-5, n
+    type_keys('NUMPAD_ENTER')
+    yield
+    result = state()
+    with override():
+        bpy.ops.ed.undo()
+    yield
+    assert state() == initial
+    with override():
+        bpy.ops.ed.redo()
+    yield
+    assert state() == result
+    print('Numeric limit, edit, cancel, axis switch, confirm and undo passed', flush=True)
     print('Window limits test passed', flush=True)
 
 
