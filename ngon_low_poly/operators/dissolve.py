@@ -4,7 +4,7 @@ import bmesh
 from mathutils import Vector
 from .common import RegionEdit
 from ..geometry.planes import Plane
-from ..geometry.topology import commit, fit_region
+from ..geometry.topology import activate_face, commit, fit_region
 from ..geometry.strategies import merge_selection
 from ..geometry.constraints import plane
 
@@ -57,8 +57,7 @@ class Dissolve(RegionEdit):
 
         def apply(mesh):
             face = dissolve_vertex(mesh, index, ref, self.strict)
-            face.select_set(True)
-            mesh.faces.active = face
+            activate_face(mesh, face)
 
         commit(bm, apply)
 

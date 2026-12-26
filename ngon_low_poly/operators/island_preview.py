@@ -2,6 +2,7 @@
 import bmesh
 from mathutils.kdtree import KDTree
 from . import gesture
+from ..geometry.topology import activate_face
 from ..geometry.contacts import SlideContacts
 from ..geometry.local_patch import LocalPatch
 from ..geometry.limits import PLANAR
@@ -121,7 +122,7 @@ class IslandSession:
             self.preview = []
             active = self.bm.faces.active
             if active is not None and active.select and self.bm.select_history.active is None:
-                self.bm.select_history.add(active)
+                activate_face(self.bm, active)
 
 
 class TransformSession(IslandSession):

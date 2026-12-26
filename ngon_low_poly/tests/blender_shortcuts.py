@@ -92,6 +92,18 @@ assert ui.command('MOVE', bm, True) == 'ngon_translate_topology'
 bm.select_history.clear()
 bm.select_history.add(bm.faces.active.edges[0])
 assert ui.command('MOVE', bm, True) == 'ngon_move_edge_topology'
+# Dissolve a diagonal and continue directly on the restored panel.
+bpy.ops.mesh.select_all(action='DESELECT')
+panel = bm.faces.active
+a, b = panel.verts[0], panel.verts[2]
+bmesh.utils.face_split(panel, a, b)
+diagonal = bm.edges.get((a, b))
+diagonal.select_set(True)
+bm.select_history.add(diagonal)
+assert bpy.ops.mesh.ngon_dissolve_edge() == {'FINISHED'}
+assert bm.faces.active == bm.select_history.active and bm.faces.active.select
+assert ui.command('MOVE', bm, True) == 'ngon_translate_topology'
+assert ui.command('ROTATE', bm, True) == 'ngon_rotate_topology'
 km = ui.bindings[0][0]
 addon.unregister()
 assert not any(i.idname == 'mesh.ngon_shortcut' for i in km.keymap_items)

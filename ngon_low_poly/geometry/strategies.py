@@ -3,7 +3,7 @@ from mathutils import Vector
 from .contacts import short_neighbors
 from .constraints import local_face_moves, warped
 from .patch import CornerFanError
-from .topology import commit, merge_region
+from .topology import activate_face, commit, merge_region
 
 
 def solve_face(session, target, distance):
@@ -50,8 +50,7 @@ def solve_face(session, target, distance):
 def merge_selection(bm, indices, active, average, strict, adaptive):
     def edit(mesh, strategy="fixed"):
         face = merge_region(mesh, indices, active, average, strict, strategy=strategy)
-        face.select_set(True)
-        mesh.faces.active = face
+        activate_face(mesh, face)
 
     try:
         return commit(bm, edit)

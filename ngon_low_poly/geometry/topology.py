@@ -17,6 +17,15 @@ def index_mesh(bm):
     bm.normal_update()
 
 
+def activate_face(bm, face):
+    """Make the committed panel the next gesture target in any selection mode."""
+    face.select_set(True)
+    bm.faces.active = face
+    if face in bm.select_history:
+        bm.select_history.remove(face)
+    bm.select_history.add(face)
+
+
 def validate(bm, previous):
     if not bm.faces or any(not e.is_manifold and not e.is_boundary for e in bm.edges):
         raise ValueError("Expected a surface without loose or non-manifold edges")
