@@ -1,10 +1,19 @@
 from .limits import PLANAR, rotation_limit
-from math import dist
-from .planes import Plane
+from math import dist, hypot
+from .planes import Plane, cross, scale
 from .intersections import closest_intersection
 
 
 def plane(face):
+    if len(face.verts) == 3:
+        # BMesh stores both normals and centers in single precision.
+        # Reconstruct from the shared coordinates in double precision so
+        # shallow neighboring triangles intersect at their common vertex.
+        a, b, c = (tuple(v.co) for v in face.verts)
+        n = cross(tuple(x-y for x,y in zip(b,a)), tuple(x-y for x,y in zip(c,a)))
+        length = hypot(*n)
+        if length:
+            return Plane.through(scale(n, 1/length), a)
     return Plane.through(face.normal, face.calc_center_median())
 
 

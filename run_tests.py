@@ -14,7 +14,7 @@ FIXTURES = ROOT / "test_geometry"
 
 def cases():
     yield "smoke", None, ("dist/ngon_low_poly.zip",)
-    for name in ("preview", "shortcuts", "status", "contact", "replacement", "grab",
+    for name in ("preview", "shortcuts", "status", "contact", "icosphere", "replacement", "grab",
                  "dissolve", "box", "brush", "ratios", "randomized", "sequences", "relax"):
         yield name, None, ()
     for name in ("complex_edge", "blocked edge move"):
