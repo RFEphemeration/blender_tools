@@ -1,6 +1,6 @@
 """Local endpoint edits that preserve unrelated panels."""
 from mathutils.geometry import normal
-from .panels import check_triangle, partition, flat, tessellate
+from .panels import check_triangle, checked_tessellation, partition, flat, tessellate
 from .planes import Plane
 from .replacement import Replacement
 
@@ -40,14 +40,13 @@ class LocalPatch:
                 triangles = self.triangles[face]
             else:
                 triangles = [ring]
-            for tri in triangles:
-                if len({ids[v] for v in tri}) < 3:
-                    continue
-                check_triangle(tri, None, co)
             if any(v in collapse and collapse[v] in ring for v in ring):
                 parts = [tri for tri in triangles if len({ids[v] for v in tri}) == 3]
+                for tri in parts:
+                    check_triangle(tri, None, co)
                 del loops[i]
             else:
+                triangles = checked_tessellation(face, triangles, {v: v.co for v in ring}, co)
                 parts = partition(ring, triangles, co, moving, keep_stationary=face in self.warped)
             # Keep selection on the piece that owns the moved edge.
             parts.sort(key=lambda piece: not moving.issubset(piece))

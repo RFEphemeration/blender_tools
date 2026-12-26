@@ -82,6 +82,15 @@ def solve_edge_move(drag):
         if drag.parallel or drag.direction == 'D':
             raise
         return drag.session.flex_patch(drag.endpoint_moves())
+    if not drag.parallel and drag.direction != 'D':
+        # A hinge can pass through flat and turn a ridge into a valley.
+        # Intersecting its two half-spaces can cut away the outer panels
+        # instead. Prefer a validated local fold on the requested edge.
+        a, b = drag.edge.link_faces
+        before = a.normal.cross(b.normal)
+        after = Vector(targets[a].normal).cross(Vector(targets[b].normal))
+        if before.dot(after) < 0:
+            return drag.session.flex_patch(drag.endpoint_moves())
     try:
         result = drag.session.transform(targets, drag.limit)
     except ValueError:

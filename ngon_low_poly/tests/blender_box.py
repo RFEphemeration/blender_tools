@@ -127,7 +127,10 @@ for vertex in (True, False):
     items = list(top.verts if vertex else top.edges)
     limit_item = (max(items, key=lambda v: v.co.x) if vertex else
                   max(items, key=lambda e: sum(v.co.x for v in e.verts)))
-    for item in [*items, None]:
+    pulls = [(item, 'FREE') for item in items]
+    if not vertex:
+        pulls.extend((item, 'PUSH') for item in items)
+    for item, mode in [*pulls, (None, 'FREE')]:
         limit = item is None
         if limit:
             item = limit_item
@@ -151,12 +154,30 @@ for vertex in (True, False):
         delta = Vector((.01, .01, -.27))
         expected = [v.co + delta for v in trial.verts if v.select]
         assert len(expected) == (1 if vertex else 2)
-        assert move(grab_mode='FREE', offset=delta) == {'FINISHED'}
+        if mode == 'PUSH':
+            # A falling ridge becomes a valley. Preserve the bevel and
+            # the rest of the box, even if a quad needs its other diagonal.
+            fixed = {tuple(v.co) for v in trial.verts if not v.select}
+            if item == limit_item:
+                # A steeper sideways fold cannot be fitted on this side.
+                # Reject it rather than cutting through unrelated bevels.
+                bad = Vector((.04, -.08, -.22))
+                assert move(grab_mode='PUSH', direction='VIEW', distance=bad.length,
+                            offset=bad) == {'CANCELLED'}
+                assert len(trial.faces) == len(bm.faces)
+                assert fixed == {tuple(v.co) for v in trial.verts if not v.select}
+            assert move(grab_mode='PUSH', direction='VIEW', distance=delta.length,
+                        offset=delta) == {'FINISHED'}
+            assert fixed == {tuple(v.co) for v in trial.verts if not v.select}
+            edge, = [e for e in trial.edges if e.select]
+            assert edge == trial.select_history.active
+        else:
+            assert move(grab_mode='FREE', offset=delta) == {'FINISHED'}
         assert len(trial.faces) == len(bm.faces) + (3 if vertex else 2)
         assert count() == 0
         assert all(any(v.select and (v.co-p).length < 1e-6 for v in trial.verts)
                    for p in expected)
         bpy.ops.object.mode_set(mode='OBJECT')
 bm.free()
-print("Raised inset pivot sweeps and free grabs passed")
+print("Raised inset pivot sweeps, crease reversals and free grabs passed")
 addon.unregister()
