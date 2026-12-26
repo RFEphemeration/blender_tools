@@ -14,6 +14,15 @@ from ..geometry.replacement import discard, source_index, supported_replacement
 from ..geometry.constraints import plane, warped
 
 
+def attribute_layers(elements):
+    """Copy exposed value layers without replacing BMesh element handles."""
+    layers = elements.layers
+    return tuple(layer for kind in ('bool', 'int', 'float', 'float_vector',
+                                    'color', 'float_color', 'string')
+                 for layer in getattr(layers, kind).values()
+                 if not layer.name.startswith(('.select_', '.hide_')))
+
+
 def island(active):
     seen, stack = {active}, [active]
     while stack:
@@ -39,6 +48,8 @@ class IslandSession:
         if any(e.is_manifold and not e.is_contiguous for e in self.edges):
             raise ValueError("Inconsistent winding on the selected island")
         self.edge_sources = {frozenset(e.link_faces): e for e in self.edges if e.is_manifold}
+        self.edge_layers = attribute_layers(bm.edges)
+        self.face_layers = attribute_layers(bm.faces)
         self.elements = [*self.verts, *self.edges, *self.faces]
         self.hidden = {elem for elem in self.elements if elem.hide}
         self.selected = [elem for elem in self.elements if elem.select]
@@ -96,9 +107,13 @@ class IslandSession:
         for edge in {e for v in verts for e in v.link_edges}:
             src = self.edge_sources.get(frozenset(sources[f] for f in edge.link_faces))
             if src is not None:
+                for layer in self.edge_layers:
+                    edge[layer] = src[layer]
                 edge.seam, edge.smooth = src.seam, src.smooth
         for idx, face in faces.items():
             src = sources[face]
+            for layer in self.face_layers:
+                face[layer] = src[layer]
             face.material_index = src.material_index
             face.smooth = src.smooth
             face.copy_from_face_interp(src)

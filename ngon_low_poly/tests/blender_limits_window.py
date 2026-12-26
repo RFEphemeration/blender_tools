@@ -416,7 +416,7 @@ def scenario():
     yield
     assert state() == result
     print('Numeric G, GG, GGG, correction, undo and redo passed', flush=True)
-    # A recessed panel takes the general solver's coordinate-only path.
+    # A triangulated base forces a general solve on this raised inset.
     with override():
         bpy.ops.object.mode_set(mode='OBJECT')
         bpy.ops.mesh.primitive_cube_add()
@@ -425,7 +425,15 @@ def scenario():
         bpy.ops.mesh.select_all(action='DESELECT')
         bm = mesh()
         panel = max(bm.faces, key=lambda f: f.normal.z)
-        bmesh.ops.inset_individual(bm, faces=[panel], thickness=.3, depth=-.2)
+        bmesh.ops.inset_individual(bm, faces=[panel], thickness=.3, depth=.2)
+        bmesh.ops.triangulate(bm, faces=[min(bm.faces, key=lambda f: f.normal.z)])
+        bm.faces.index_update()
+        panel_id = panel.index
+        face_layer = bm.faces.layers.int.new("panel_id")
+        for i, face in enumerate(bm.faces):
+            face[face_layer] = i + 1
+        bm.faces.ensure_lookup_table()
+        panel = bm.faces[panel_id]
         bm.faces.active = panel
         panel.select_set(True)
         bm.select_history.add(panel)
@@ -434,15 +442,26 @@ def scenario():
             edge[layer] = i + 1
         bm.normal_update()
         bmesh.update_edit_mesh(bpy.context.edit_object.data)
-        bpy.ops.ed.undo_push(message='Recessed panel')
+        bpy.ops.ed.undo_push(message='Raised inset')
     yield
 
     def panel_state():
         current = mesh()
         layer = current.edges.layers.int['planar_test']
         tags = sorted((e[layer], sorted(tuple(v.co) for v in e.verts)) for e in current.edges)
-        return state(), tags, current.select_history.active == current.faces.active
+        face_layer = current.faces.layers.int['panel_id']
+        face_ids = sorted((f[face_layer], sorted(tuple(v.co) for v in f.verts)) for f in current.faces)
+        return state(), tags, face_ids, current.select_history.active == current.faces.active
 
+    def base_data():
+        current = mesh()
+        edge_layer = current.edges.layers.int['planar_test']
+        face_layer = current.faces.layers.int['panel_id']
+        base = [f for f in current.faces if not f.hide and all(v.co.z < -.99 for v in f.verts)]
+        return sorted((f[face_layer], sorted(e[edge_layer] for e in f.edges)) for f in base)
+
+    base = base_data()
+    assert len(base) == 2
     initial = panel_state()
     for action in ('ESC', 'RET'):
         send('MOUSEMOVE')
@@ -458,7 +477,13 @@ def scenario():
         yield
         assert shown.is_valid and shown == mesh().faces.active
         assert shown.calc_center_median().z > height
-        send(action, 9)
+        for x in (-45, 6):
+            send('MOUSEMOVE', x)
+            yield
+            assert base_data() == base
+            assert sum(not f.hide for f in mesh().faces) == (7 if x < 0 else 11)
+            assert mesh().faces.active.select and not mesh().faces.active.hide
+        send(action, 6)
         yield
         if action == 'ESC':
             assert panel_state() == initial
@@ -474,6 +499,29 @@ def scenario():
     yield
     assert panel_state() == result
     print('Reused panel attributes, selection, cancel, undo and redo passed', flush=True)
+    send('MOUSEMOVE')
+    yield
+    with override():
+        assert bpy.ops.mesh.ngon_translate_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    send('MOUSEMOVE', 3)
+    yield
+    send('MOUSEMOVE', -55)
+    yield
+    assert base_data() == base
+    send('LEFTMOUSE', -55)
+    yield
+    clipped = panel_state()
+    assert len(mesh().faces) == 7 and clipped[-1] and base_data() == base
+    with override():
+        bpy.ops.ed.undo()
+    yield
+    assert panel_state() == result
+    with override():
+        bpy.ops.ed.redo()
+    yield
+    assert panel_state() == clipped
+    print('Clipped panel attributes and history passed', flush=True)
     print('Window limits test passed', flush=True)
 
 
