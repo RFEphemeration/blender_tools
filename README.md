@@ -448,7 +448,24 @@ menu and sidebar. These directories are under `ngon_low_poly/`.
 
 ### Running tests
 
-Run from the repository root with Blender on your PATH.
+From the repository root, run `python run_tests.py` with Blender on your
+PATH, or pass `--blender "path/to/blender"`. This runs unit tests, builds
+the ZIP and exercises it and the working tree in fresh background Blender
+processes. Add `--reload` to check an installed development junction.
+The saved selections in `rotate split.blend` and `merge crossing.blend`
+add extra cases when available under `test_geometry/`. Fixture files are
+opened with automatic script execution disabled and are never saved.
+
+The interactive checks use separate factory windows. Run each command
+in a disposable session and check the console for the final success line.
+The scripts simulate input and quit their own Blender process.
+
+```sh
+blender --factory-startup --enable-event-simulate --python ngon_low_poly/tests/blender_window.py
+blender --factory-startup --enable-event-simulate --python ngon_low_poly/tests/blender_limits_window.py
+```
+
+For a quick smoke check, run the following subset.
 
 ```sh
 python -m unittest discover -s ngon_low_poly/tests

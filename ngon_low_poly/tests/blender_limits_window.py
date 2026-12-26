@@ -212,6 +212,7 @@ def scenario():
     yield
     assert len(mesh().verts) == 7
     print('Translate snapped through three simultaneous vertex contacts', flush=True)
+    print('Window limits test passed', flush=True)
 
 
 steps = scenario()
