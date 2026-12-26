@@ -40,7 +40,8 @@ def validate_patch(edges, faces, previous, planar_indices=None):
             raise ValueError("Collapsed edge or inconsistent winding")
     for f in faces:
         n = f.normal
-        if not isfinite(f.calc_area()) or f.calc_area() < MIN_AREA:
+        area = f.calc_area()
+        if not isfinite(area) or area < MIN_AREA:
             raise ValueError("Degenerate face")
         if f in previous and n.dot(previous[f]) <= 0:
             raise ValueError("Face flipped or rotated too far")
@@ -50,7 +51,8 @@ def validate_patch(edges, faces, previous, planar_indices=None):
         if (planar_indices is None or f.index in planar_indices) and bent:
             raise ValueError("Non-planar polygon")
         axis = max(range(3), key=lambda i: abs(n[i]))
-        points = [tuple(v.co[i] for i in range(3) if i != axis) for v in f.verts]
+        u, v = ((1, 2), (0, 2), (0, 1))[axis]
+        points = [(vert.co[u], vert.co[v]) for vert in f.verts]
         for i, a in enumerate(points):
             for j in range(i+2, len(points)):
                 if i == 0 and j == len(points)-1:
