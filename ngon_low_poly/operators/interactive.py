@@ -56,6 +56,12 @@ class PlaneDrag(MeshEdit):
     def invoke(self, context, event):
         if context.area.type != 'VIEW_3D' or (event.ctrl and not self.planar_shortcut):
             return context.window_manager.invoke_props_dialog(self)
+        result = self.start_plane_drag(context, event)
+        if result == {'RUNNING_MODAL'}:
+            context.window_manager.modal_handler_add(self)
+        return result
+
+    def start_plane_drag(self, context, event):
         self.mesh = context.edit_object.data
         self.bm = bmesh.from_edit_mesh(self.mesh)
         index_mesh(self.bm)
@@ -78,7 +84,6 @@ class PlaneDrag(MeshEdit):
             return {'CANCELLED'}
         self.set_amount(0.0)
         self.status(context)
-        context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
     def capture_geometry(self):

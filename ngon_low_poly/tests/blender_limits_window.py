@@ -72,6 +72,48 @@ def scenario():
     assert state() == result
     print('Split, backtrack, cancel, confirm, undo and redo passed', flush=True)
 
+    from mathutils import Quaternion, Vector
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add(rotation=(0, 1.57079633, 0))
+        bpy.ops.object.mode_set(mode='EDIT')
+        view = area.spaces.active.region_3d
+        view.view_rotation = Quaternion()
+        view.view_perspective = 'ORTHO'
+    yield
+    for kind, op in [('VERT', bpy.ops.mesh.ngon_move_vertex_topology),
+                     ('EDGE', bpy.ops.mesh.ngon_move_edge_topology)]:
+        with override():
+            bpy.ops.mesh.select_mode(type=kind)
+            bpy.ops.mesh.select_all(action='DESELECT')
+            bm = mesh()
+            item = next(iter(bm.verts if kind == 'VERT' else bm.edges))
+            item.select_set(True)
+            bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        original = state()
+        send('MOUSEMOVE')
+        yield
+        with override():
+            assert op('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+        yield
+        for _ in range(3):
+            send('G')
+            send('G', value='RELEASE')
+            yield
+        send('Z')
+        yield
+        send('MOUSEMOVE', 18)
+        yield
+        if kind == 'VERT':
+            start = next(p for p, selected in original[0] if selected)
+            delta = next(v.co for v in mesh().verts if v.select) - Vector(start)
+            assert delta.z > .01 and delta.xy.length < 1e-5, delta
+        assert state() != original
+        send('ESC')
+        yield
+        assert state() == original
+        print(kind, 'grab cycle passed', flush=True)
+
 
 steps = scenario()
 

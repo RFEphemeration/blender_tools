@@ -24,21 +24,22 @@ in the 3D View sidebar or **Mesh > Planar Modeling**.
 ### Planar Modeling tab
 
 Press N in the viewport and choose **Planar Modeling**. With this tab
-visible, G moves a selected face or edge or slides one corner. R rotates
+visible, G moves a selected face, edge or vertex. R rotates
 a face or edge. **Allow Topology Changes** chooses the adaptive G/R
-variants for faces and edges. M merges a connected face selection or adjacent vertices,
+variants for faces, edges and vertices. M merges a connected face selection or adjacent vertices,
 V rips a vertex, Ctrl+X dissolves a vertex or edge and Ctrl+B cuts a
 corner or edge (Ctrl+Shift+B also works). Unsupported selections pass
 through to Blender. Hide the sidebar or switch tabs to get normal key
 behavior back. The add-on removes its keymap entries when disabled.
 
-In Edge Select mode, press G again during a drag to change modes. Each
-switch discards the previous preview and starts from the original mesh.
+In Edge or Vertex Select mode, tap G to cycle through the three modes.
+A fourth G returns to push/pull without ending the drag. Each mode starts
+at the current mouse position. Each switch discards the previous preview and starts from the original mesh.
 
-| Keys | Edge movement |
+| Keys | Edge and vertex movement |
 | --- | --- |
-| G | Push/pull. Enable **Allow Topology Changes** for edge splits and merges. For multiple edges, push along vertex normals and split warped panels on confirmation when enabled. |
-| GG | Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Movement stops short of the next vertex. |
+| G | With **Allow Topology Changes**, push/pull follows the mouse and can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl near a connected vertex during an unlocked vertex drag to weld on confirmation. |
+| GG | Point toward an incident edge to slide a vertex. Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Movement stops short of the next vertex. |
 | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
 
 Confirm with Enter or left click. Esc restores the original mesh. After

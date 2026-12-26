@@ -136,12 +136,13 @@ class EdgeGrab:
         self.mesh = context.edit_object.data
         self.bm = bmesh.from_edit_mesh(self.mesh)
         edges = [e for e in self.bm.edges if e.select]
+        self.single_edge = not self.vertex and len(edges) == 1 and edges[0].is_manifold
         if self.vertex:
             selected = [v for v in self.bm.verts if v.select]
             if len(selected) != 1 or not selected[0].link_faces:
                 self.report({'WARNING'}, "Select one surface vertex")
                 return {'CANCELLED'}
-        elif not edges or (len(edges) == 1 and edges[0].is_manifold):
+        elif not edges or self.single_edge:
             self.last_mouse = Vector((event.mouse_x, event.mouse_y))
             return super().invoke(context, event)
         try:
@@ -175,9 +176,9 @@ class EdgeGrab:
 
     def patch_status(self, context, error=""):
         label = {'PUSH': f"Push/Pull ({self.lock or 'View'})   X/Y/Z: local   D: normal   G: slide", 'SLIDE': "Restricted slide   G: free move",
-                 'FREE': "Free move   X/Y/Z: axis   Confirm to planarize"}[self.grab_mode]
+                 'FREE': f"Free move ({self.lock or 'View'})   X/Y/Z: local   G: push/pull   Confirm to planarize"}[self.grab_mode]
         if self.grab_mode == 'PUSH' and self.vertex and self.adaptive:
-            label += "   Ctrl: weld to neighbor"
+            label += "   Weld on confirm" if self.weld else "   Ctrl: weld to neighbor"
         context.area.header_text_set((error or label) + "   Shift: fine   Enter: confirm   Esc: cancel")
 
     def reset_patch(self):
@@ -277,10 +278,14 @@ class EdgeGrab:
 
     def modal(self, context, event):
         if event.type == 'G' and event.value == 'PRESS' and not getattr(event, 'is_repeat', False):
-            if self.grab_mode != 'FREE':
-                mode = 'SLIDE' if self.grab_mode == 'PUSH' else 'FREE'
-                self.cancel(context)
-                self.start_patch(context, event, mode)
+            mode = {'PUSH': 'SLIDE', 'SLIDE': 'FREE', 'FREE': 'PUSH'}[self.grab_mode]
+            self.cancel(context)
+            if mode == 'PUSH' and self.single_edge:
+                self.patch = False
+                self.grab_mode = mode
+                self.last_mouse = Vector((event.mouse_x, event.mouse_y))
+                return self.start_plane_drag(context, event)
+            self.start_patch(context, event, mode)
             return {'RUNNING_MODAL'}
         if not self.patch:
             return super().modal(context, event)
@@ -292,11 +297,14 @@ class EdgeGrab:
             self.delta += (mouse-self.last_mouse) * (.1 if event.shift else 1)
             self.last_mouse = mouse
             self.patch_preview(context, getattr(event, 'ctrl', False))
+        elif (self.vertex and self.adaptive and self.grab_mode == 'PUSH'
+              and event.type in {'LEFT_CTRL', 'RIGHT_CTRL'}):
+            self.patch_preview(context, event.ctrl)
         elif event.value == 'PRESS':
             if (self.grab_mode in {'FREE','PUSH'} and event.type in {'X','Y','Z'}
                     or self.grab_mode == 'PUSH' and event.type == 'D'):
                 self.lock = None if self.lock == event.type else event.type
-                self.patch_preview(context)
+                self.patch_preview(context, event.ctrl)
             elif event.type in {'LEFTMOUSE','RET','NUMPAD_ENTER'}:
                 if getattr(self, 'patch_error', ''):
                     self.report({'WARNING'}, self.patch_error)
