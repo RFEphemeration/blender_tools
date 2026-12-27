@@ -184,6 +184,8 @@ class RotationSession(TransformSession):
             try:
                 return self.build_layout(points, faces, target)
             except ValueError:
+                if len(points) != len(self.layout.points):
+                    raise  # split children no longer have the original contact IDs
                 for trial, loops in follow_rim_contact(points, faces, self.layout.rings, self.supports, target):
                     try:
                         self.check_travel(trial, self.limit, set(loops[0]))
@@ -241,6 +243,8 @@ class RotationSession(TransformSession):
             try:
                 return self.build_layout(points, faces, target)
             except ValueError:
+                if len(points) != len(self.layout.points):
+                    raise  # split children no longer have the original contact IDs
                 for trial, loops in follow_rim_contact(points, faces, self.layout.rings, self.supports, target):
                     try:
                         self.check_travel(trial, self.limit, set(loops[0]))

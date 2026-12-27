@@ -161,6 +161,15 @@ def rim_positions(bm, face, target, *, partial=False, seed=None):
         a,b,c = [l.vert.co for l in tri]
         n = (b-a).cross(c-a)
         triangles.append(([ids[l.vert] for l in tri], np.array(n.normalized()), n.length))
+    if triangles:
+        indices = np.array([t[0] for t in triangles])
+        normals = np.array([t[1] for t in triangles])
+        areas = np.array([t[2] for t in triangles])
+
+        def signed_areas():
+            a, b, c = points[indices].transpose(1,0,2)
+            return np.einsum('ij,ij->i', np.cross(b-a,c-a), normals)
+
     for _ in range(60):
         rows, residuals = [], []
         for panel, loop in zip(panels, loops):
@@ -178,11 +187,10 @@ def rim_positions(bm, face, target, *, partial=False, seed=None):
             error = centered @ normal
             margin = .45*tolerances.get(panel, 0)
             residuals.extend(error - np.clip(error, -margin, margin) if margin else error)
-        for tri, normal, area in triangles:
-            a, b, c = points[tri]
-            gap = np.cross(b-a, c-a) @ normal - area * .1
-            if gap >= 0:
-                continue
+        gaps = signed_areas() - .1*areas if triangles else ()
+        for index in np.flatnonzero(np.asarray(gaps) < 0):
+            tri, normal, area = triangles[index]
+            gap = gaps[index]
             row = np.zeros_like(points)
             for i, v in enumerate(tri):
                 row[v] = allowed[v] @ np.cross(points[tri[(i+1)%3]]-points[tri[i-1]], normal)
@@ -195,8 +203,6 @@ def rim_positions(bm, face, target, *, partial=False, seed=None):
         points -= .65*np.einsum('ijk,ik->ij', allowed, delta)
     if not np.isfinite(points).all():
         raise ValueError('Unstable merge fit')
-    for tri, normal, area in triangles:
-        a, b, c = points[tri]
-        if np.cross(b-a, c-a) @ normal <= 0:
-            raise ValueError('Merge would fold a neighbor')
+    if triangles and np.any(signed_areas() <= 0):
+        raise ValueError('Merge would fold a neighbor')
     return {v: Vector(co) for v, co in zip(vertices, points)}, tolerances

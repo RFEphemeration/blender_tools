@@ -292,14 +292,21 @@ def build_shelf(points, rings, supports, target, adjacent, positions, walls, ful
             ring = loops[adjacent[j]]
             pos = ring.index(a)
             ring[pos:pos] = [moved[i] for i in (b, a) if moved[i] != i]
+    # Reject collisions in the moving rim before building a whole-island BVH.
+    # A surviving candidate still gets the full, unchanged intersection test.
+    if len(loops) > 4*len(cap):
+        local = dict.fromkeys([0, *adjacent, *(k for k in loops if k not in rings)])
+        check_overlaps(points, [loops[k] for k in local])
     return checked_shelf(points, loops, planes)
 
 
 def checked_shelf(points, loops, planes):
-    keys = list(loops)
-    polygons = list(loops.values())
+    check_overlaps(points, list(loops.values()))
+    return Replacement(points, loops, planes, set(loops))
+
+
+def check_overlaps(points, polygons):
     tree = BVHTree.FromPolygons(points, polygons)
     for i, j in tree.overlap(tree):
         if i != j and set(polygons[i]).isdisjoint(polygons[j]):
             raise ValueError("Shelf intersects another panel")
-    return Replacement(points, loops, planes, set(keys))
