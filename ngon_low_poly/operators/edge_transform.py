@@ -10,6 +10,7 @@ from .edge_grab import EdgeGrab
 from .projection import DragView, cursor_offset
 from ..geometry.constraints import fit, plane, rotation_limit
 from ..geometry.limits import CONTACT
+from ..geometry.patch import CornerFanError
 from ..geometry.planes import Plane, dot
 from ..geometry.strategies import solve_edge_move
 from ..geometry.slide import clip_slide
@@ -298,6 +299,20 @@ class EdgeRotationDrag(EdgeEdit, RotationDrag):
     def tilt_vector(self):
         a, b = sorted(self.edge.verts, key=lambda v: v.index)
         return (self.original[b] - self.original[a]).normalized()
+
+    def generate_preview(self):
+        try:
+            return super().generate_preview()
+        except CornerFanError:
+            # A crowded fan may not admit a unique pair of rotated support
+            # planes. Rotate the actual endpoints and fit the incident patch.
+            from mathutils import Matrix
+            pivot = self.drag_center() if self.use_center else Vector(self.pivot)
+            rotation = Matrix.Rotation(self.angle, 3, Vector(self.axis))
+            moves = {v: pivot + rotation @ (v.co-pivot) for v in self.edge.verts}
+            if any((p-v.co).length > self.limit for v,p in moves.items()):
+                raise
+            return self.session.flex_patch(moves)
 
     def targets(self):
         pivot = self.drag_center() if self.use_center else self.pivot

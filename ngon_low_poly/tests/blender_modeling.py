@@ -408,5 +408,22 @@ if available('lag spike with rotate and translate'):
     tool.modal(ctx,event('ESC',-.02))
     assert len(bm.verts)==len(before) and all(v.co == p for v,p in before.items())
 
+
+if available('locked edge'):
+    for sign in (1,-1):
+        for op, args in [(ops.ngon_move_edge_topology, dict(distance=.01*sign)),
+                         (ops.ngon_rotate_edge_topology, dict(angle=.05*sign, axis=(1,0,0)))]:
+            bm = read('locked edge')
+            assert op(**args) == {'CANCELLED'}
+            assert {v.index for v in bm.faces[104].verts} == {407,448,873}
+            bmesh.ops.delete(bm, geom=[bm.faces[104]], context='FACES')
+            index_mesh(bm)
+            edge, = [e for e in bm.edges if e.select]
+            original = [v.co.copy() for v in edge.verts]
+            assert op(**args) == {'FINISHED'}
+            edge, = [e for e in bm.edges if e.select]
+            assert all(e.is_manifold for e in bm.edges if not e.hide)
+            assert any(min((v.co-p).length for p in original)>1e-5 for v in edge.verts)
+
 addon.unregister()
 print('Modeling checks passed')
