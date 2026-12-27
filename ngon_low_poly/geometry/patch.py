@@ -196,12 +196,14 @@ class CornerLayout:
                 and all(p is self.points[i] or i in self.rings[0]
                         for i, p in enumerate(points)))
 
-    def rebuild(self, planes, target, secondary=None, *, alternate=(), trims=None):
+    def rebuild(self, planes, target, secondary=None, *, alternate=(), trims=None, region=None):
         active = self.faces[0]
         points = self.points.copy()
         groups = self.groups.copy()
         loops = {i: list(ring) for i, ring in self.rings.items()}
         moving = dict.fromkeys(active.verts, active)
+        if region is not None:
+            moving = {v: next(iter(v.link_faces)) for v in region}
         if secondary is not None:
             for v in secondary.verts:
                 moving.setdefault(v, secondary)
@@ -213,6 +215,14 @@ class CornerLayout:
             support = target if face == active else planes[face]
             override = trims.get(v) if trims else None
             corners = override or self._corners.get(v)
+            if region is not None:
+                try:
+                    point = closest_intersection(region[v], [planes[g] for g in v.link_faces])
+                    corners = [(point, set(v.link_faces))]
+                except ValueError:
+                    if not all(e.is_manifold for e in v.link_edges):
+                        raise
+                    corners = split_fan(v, face, support, planes)
             if not corners:
                 corners = corner_points(v, face, support, planes)
                 if secondary is None:
@@ -237,5 +247,6 @@ class CornerLayout:
                           if trims else children)
                 ring[i:i+1] = chain(sector, set(loop.link_loop_prev.edge.link_faces),
                                     set(loop.edge.link_faces))
-        resolve_rim(self.faces, planes, target, groups, points, loops, secondary)
+        if region is None:
+            resolve_rim(self.faces, planes, target, groups, points, loops, secondary)
         return points, loops

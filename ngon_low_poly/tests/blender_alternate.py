@@ -10,6 +10,7 @@ import ngon_low_poly as addon
 from ngon_low_poly.geometry.constraints import plane, warped
 from ngon_low_poly.geometry.topology import index_mesh
 from ngon_low_poly.geometry.transfer import replace_mesh
+from ngon_low_poly.operators.face_rotate_topology import RotationSession
 
 addon.register()
 data = bpy.context.edit_object.data
@@ -32,16 +33,27 @@ def reset(snapshot, index=None):
 def edit(rotate, amount, adaptive=True):
     face = bm.faces.active
     before = plane(face)
+    if adaptive:
+        # These historical sequences require relaxing four warped supports.
+        # Exercise the retired solver directly, never as an operator fallback.
+        reference = RotationSession(bm, face, 'AUTO')
     if rotate:
         axis = (1,1,1)
         expected = before.rotated(axis, face.calc_center_median(), amount)
         command = ops.ngon_rotate_topology if adaptive else ops.ngon_rotate
-        result = command(axis=axis, angle=amount)
+        if adaptive:
+            reference.commit(reference.generate, expected)
+        else:
+            result = command(axis=axis, angle=amount)
     else:
         expected = before.translated(amount)
         command = ops.ngon_translate_topology if adaptive else ops.ngon_translate
-        result = command(distance=amount)
-    assert result == {'FINISHED'}, (rotate, amount, adaptive)
+        if adaptive:
+            reference.commit(reference.translate, amount)
+        else:
+            result = command(distance=amount)
+    if not adaptive:
+        assert result == {'FINISHED'}, (rotate, amount, adaptive)
     index_mesh(bm)
     face = bm.faces.active
     assert [f for f in bm.faces if f.select] == [face]
@@ -51,6 +63,10 @@ def edit(rotate, amount, adaptive=True):
     assert all(e.is_manifold and e.is_contiguous for e in bm.edges)
 
 
+# No fixed intersection exists for this warped corner. Refuse without edits.
+before = [v.co.copy() for v in bm.verts]
+assert ops.ngon_translate_topology(distance=.01) == {'CANCELLED'}
+assert [v.co for v in bm.verts] == before
 for adaptive in (False, True):
     for first in (0,1):
         reset(original)

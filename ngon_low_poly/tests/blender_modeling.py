@@ -164,7 +164,7 @@ if available('constrained rotate and move'):
         before = plane(face)
         if move == 'G':
             target = before.translated(amount)
-            result = ops.ngon_translate_topology(distance=amount, shelves=False)
+            result = ops.ngon_translate_topology(distance=amount)
         else:
             axis = (0, 1, 0)
             target = before.rotated(axis, face.calc_center_median(), amount)
@@ -172,8 +172,9 @@ if available('constrained rotate and move'):
         assert result == {'FINISHED'} and len(bm.faces) == count
         assert [f for f in bm.faces if f.select] == [bm.faces.active]
         # The return slide can split corners while retaining all panels.
-        if amount > 0:
-            assert len(bm.faces.active.verts) == 6
+        if move == 'G' and amount > 0:
+            # Fixed supports lose a rim edge at the second contact.
+            assert len(bm.faces.active.verts) == 5
         assert (bm.faces.active.normal-Vector(target.normal)).length < 1e-5
         # The final reverse tilt can lock onto a corner and shift its pivot.
         if move == 'G' or amount > 0:
@@ -261,7 +262,13 @@ for name in ('push full cutoff', 'push full cutoff shelves', 'push full cutoff s
         assert panels[i].normal.dot(n) > .99999
         assert all(abs(n.dot(v.co)-support.offset) < 1e-5 for v in panels[i].verts)
     session.delete(verts)
-    assert ops.ngon_translate_topology(distance=height) == {'FINISHED'}
+    if name == 'push full cutoff':
+        # Keep the former shelf method covered as an offline reference.
+        assert ops.ngon_translate_topology(distance=height) == {'CANCELLED'}
+        session.commit(session.translate, height)
+        index_mesh(bm)
+    else:
+        assert ops.ngon_translate_topology(distance=height) == {'FINISHED'}
     assert ops.ngon_translate_topology(distance=-height) == {'FINISHED'}
     restored = RotationSession(bm, bm.faces.active)
     assert len(restored.verts) == len(original)
@@ -405,13 +412,12 @@ if available('lag spike with rotate and translate'):
     assert len(tool.session.section_cache) <= 12
     tool.modal(ctx,event('MOUSEMOVE',-.05))
     limit = tool.distance
-    assert tool.limited and -.05 < limit < -.04
+    assert tool.limited and abs(limit) < 1e-5
     tool.modal(ctx,event('MOUSEMOVE',-.06))
     assert tool.limited and tool.distance == limit
-    tool.modal(ctx,event('MOUSEMOVE',-.02))
-    assert not tool.limited and abs(tool.distance+.02)<1e-6
-    tool.modal(ctx,event('S',-.02))
-    tool.modal(ctx,event('ESC',-.02))
+    tool.modal(ctx,event('MOUSEMOVE',.002))
+    assert not tool.limited and abs(tool.distance-.002)<1e-6
+    tool.modal(ctx,event('ESC',.002))
     assert len(bm.verts)==len(before) and all(v.co == p for v,p in before.items())
 
 
@@ -442,24 +448,53 @@ if available('locked edge'):
     assert ops.ngon_repair_island(seed=283, remove=104) == {'CANCELLED'}
 
 
-ops.reveal()
+bpy.ops.object.mode_set(mode='OBJECT')
+ops.primitive_cube_add()
+bpy.ops.object.mode_set(mode='EDIT')
 ops.select_mode(type='FACE')
-wm = bpy.context.window_manager
-assert wm.ngon_face_resolution == 'AUTO'
-for mode in ('AUTO','FIXED','FLEX','FIT','PROJECT'):
-    wm.ngon_face_resolution = mode
-    for op, args in ((ops.ngon_translate_topology, dict(distance=.03)),
-                     (ops.ngon_rotate_topology, dict(angle=.05, axis=(0,1,0)))):
-        bpy.ops.object.mode_set(mode='OBJECT')
-        ops.primitive_cube_add()
-        bpy.ops.object.mode_set(mode='EDIT')
-        ops.select_all(action='DESELECT')
-        bm = mesh()
-        bm.faces.active = bm.faces[0]
-        bm.faces.active.select_set(True)
-        assert op(resolution=mode, **args) == {'FINISHED'}, (mode,args)
-        validate(mesh(), {})
-wm.ngon_face_resolution = 'AUTO'
+bpy.context.tool_settings.transform_pivot_point = 'MEDIAN_POINT'
+# Adjacent selected planes move together. Cubes keep their connectivity,
+# while the four-plane corners of an octahedron have to split.
+for shape in ('cube','octahedron'):
+    for command in ('G','R'):
+        for sign in (1,-1):
+            clear()
+            bm = mesh()
+            if shape == 'cube':
+                bmesh.ops.create_cube(bm, size=2)
+            else:
+                a,b,c,d,p,q = [bm.verts.new(co) for co in (
+                    (1,0,0),(0,1,0),(-1,0,0),(0,-1,0),(0,0,1),(0,0,-1))]
+                for x,y in [(a,b),(b,c),(c,d),(d,a)]:
+                    bm.faces.new((p,x,y))
+                    bm.faces.new((q,y,x))
+            index_mesh(bm)
+            if shape == 'cube':
+                f = bm.faces[0]
+                g = next(h for h in f.edges[0].link_faces if h != f)
+            else:
+                f = next(h for h in bm.faces if set(h.verts) == {p,a,b})
+                g = next(h for h in bm.faces if set(h.verts) == {q,a,b})
+            for panel in (f,g):
+                panel.select_set(True)
+            bm.faces.active = f
+            stationary = [plane(h) for h in bm.faces if not h.select]
+            if command == 'G':
+                result = ops.ngon_translate_topology(distance=sign*.05)
+            else:
+                result = ops.ngon_rotate_topology(angle=sign*.06, axis=(0,1,0))
+            assert result == {'FINISHED'}
+            assert len(bm.verts) == (8 if shape=='cube' else 10), (shape,command,sign,len(bm.verts))
+            assert bm.faces.active.select and sum(h.select for h in bm.faces) == 2
+            for t in stationary:
+                assert any(not h.select and h.normal.dot(Vector(t.normal)) > .99999
+                           and all(abs(v.co.dot(Vector(t.normal))-t.offset)<1e-5 for v in h.verts)
+                           for h in bm.faces)
+            validate(bm, {})
+
+assert not hasattr(bpy.context.window_manager, 'ngon_face_resolution')
+for op in (ops.ngon_translate_topology, ops.ngon_rotate_topology):
+    assert 'resolution' not in op.get_rna_type().properties
 
 if available('lag spike with rotate and translate'):
     bm = read('lag spike with rotate and translate')

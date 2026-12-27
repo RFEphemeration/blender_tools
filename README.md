@@ -53,11 +53,13 @@ an edge leaving the selection, Alt picks the edge direction instead.
 Release Alt to resume normal movement. Confirm while holding Alt to keep
 the slide. F9 exposes a signed distance for an edge or U/V for a plane.
 
-**R** rotates multiple faces as a rigid group. Dynamic tilt uses the transform orientation. Choose Normal for the active face. X, Y and Z lock the axis. **Individual Origins**
+**R** rotates the selected planes together. Dynamic tilt uses the transform orientation. Choose Normal for the active face. X, Y and Z lock the axis. **Individual Origins**
 uses one center per disconnected selection, keeping shared corners together.
-For group transforms and Alt slides, the preview moves the selected vertices.
-Confirmation fits neighboring polygons and can split them when topology
-changes are enabled. A blocked confirmation leaves the drag adjustable.
+Boundary corners follow the intersections with the unselected planes, so
+the outlines of selected faces can change. With topology changes enabled,
+a crowded corner can split. Single-face Alt slides use the separate rail
+or face-plane constraint.
+A blocked confirmation leaves the drag adjustable.
 
 ### Moving edges and vertices
 
@@ -113,39 +115,19 @@ Backspace edits the value and clearing it restores mouse control.
 Typing overrides snapping. If the requested value exceeds travel,
 edit it or cancel. Enter cannot accept a shorter move by mistake.
 
-### Comparing single-face solutions
+### Fixed planes
 
-With **Allow Topology Changes** enabled, choose **Face Resolution** in the
-Planar Modeling sidebar before a single-face G or R. After confirming,
-press F9 and change **Resolution** to compare the same operation. The sidebar
-sets the default for the next gesture. This setting leaves group transforms,
-Alt slides, edge and vertex tools, and merge unchanged.
+G and R transform the selected face planes, keeping unselected supporting
+planes fixed. On a group, G uses the active normal. R uses the chosen
+pivot and axis. The rigid transform supplies a starting point where an
+intersection leaves freedom to slide. At a constrained corner the plane
+intersection determines the result.
 
-| Mode | What happens |
-| --- | --- |
-| Automatic | Use the first valid solution. The viewport header names the chosen method while dragging. |
-| Fixed Planes | Intersect the moving plane with existing supports. Corners can split or collapse and contacts can change which panels meet. No new shelves. |
-| Flexible Triangles | Keep n-gon planes fixed and let triangles change orientation. Keep the existing connectivity. |
-| Fit Neighbors | Solve for nearby vertex positions together. Neighboring panels can tilt or shift. |
-| Project and Split | Move each rim vertex by the shortest path to the target plane. Split neighboring panels where necessary to keep them planar. |
-
-Manual modes stop at a limit when their own constraints fail. The normal
-travel, winding, and minimum-width checks still apply. Automatic can also
-try alternate corner connections, release a subset of planes, or collapse
-a short edge. Only Automatic offers **Continue with Shelves** on G.
-
-When a supported slide reaches a limit on a closed, planar, nonconvex
-island, the adaptive move checks successive edge contacts in travel
-order. Neighboring faces can meet or separate while staying on their
-original planes. Inward slides avoid cutting through a ridge into a
-different part of the island. If the rim can't continue directly,
-the solver tries adding walls along just the blocked edges
-while the other sides extend on their original planes. If no local solution
-fits, it can still build a shelf around the entire rim.
-If the header shows **Shelf**, press **S** during the drag to compare the
-alternative and **S** again to switch back. A second move can retract a
-shelf with equal-height quad sides, including some inclined pairs.
-A cut that removes a face can lose the information needed to restore it.
+Adaptive single-face moves can trim or extend neighbors, split corners,
+and exchange contacts. If a direct move fails, a bounded retry can resolve
+an initial corner split before continuing. The solver no longer creates
+shelves or falls back to bending neighboring faces. At some contacts and
+on warped input this can limit or block movement.
 
 Hold Ctrl during adaptive face translation or a planar cut to snap the
 moving plane to a nearby vertex contact. The header shows a successful snap.

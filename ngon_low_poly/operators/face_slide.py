@@ -4,6 +4,7 @@ import bpy
 from mathutils import Vector
 from . import gesture
 from .common import check_mesh
+from .fixed_region import FixedRegion
 from .edge_grab import PlanePicker, plane_axes
 from .projection import DragView, cursor_offset
 from ..geometry.grab import commit_grab
@@ -49,9 +50,6 @@ class FaceSlide(PlanePicker):
                 self.layout.prop(self, "plane_v")
                 return
         self.layout.prop(self, "distance")
-        if self.adaptive and self.rail_index < 0 and not self.plane_ids:
-            if getattr(self, "resolution", "AUTO") == "AUTO":
-                self.layout.prop(self, "shelves")
 
     def invoke(self, context, event):
         self.mesh = context.edit_object.data
@@ -80,6 +78,7 @@ class FaceSlide(PlanePicker):
         active = self.bm.faces.active
         self.face = active if active in faces else faces[0]
         self.group_normal = self.face.normal.copy()
+        self.region = FixedRegion(self.bm, faces, self.adaptive) if self.group else None
         self.coords = {v: v.co.copy() for f in faces for v in f.verts}
         self.center = sum(self.coords.values(), Vector()) / len(self.coords)
         self.rails = {e for v in self.coords for e in v.link_edges
@@ -89,6 +88,9 @@ class FaceSlide(PlanePicker):
         self.units_per_pixel = sum(e.calc_length() for e in self.face.edges) / (200*len(self.face.edges))
 
     def restore_region(self):
+        if self.region:
+            self.region.restore()
+            return
         for v, co in self.coords.items():
             v.co = co
         self.bm.normal_update()
@@ -108,6 +110,9 @@ class FaceSlide(PlanePicker):
             offset = (active if active in faces else faces[0]).normal * self.distance
         else:
             return self.apply_normal(bm)
+        if offset.length_squared and len(faces) > 1:
+            region = FixedRegion(bm, faces, self.adaptive)
+            return region.apply({v: co+offset for v,co in region.original.items()})
         if offset.length_squared:
             minimum = bpy.context.window_manager.ngon_min_width if self.adaptive else 0.
             commit_grab(bm, 'PUSH', offset, 0., self.adaptive, vertex=False,
@@ -139,13 +144,16 @@ class FaceSlide(PlanePicker):
                 self.distance = amount if value is None else value
                 offset = axis*self.distance
                 label += f"   {self.distance:+.5g}"
-            for v, co in self.coords.items():
-                v.co = co + offset
+            if self.region:
+                self.region.apply({v: co+offset for v,co in self.coords.items()}, preview=True)
+            else:
+                for v, co in self.coords.items():
+                    v.co = co + offset
         except ValueError as exc:
             self.error = str(exc)
             label = ""
         self.bm.normal_update()
-        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=False)
+        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=self.group and self.adaptive)
         context.area.header_text_set(gesture.drag_header(label, error=self.error,
                                      controls="Alt: adjacent edge or face   "))
 
@@ -153,7 +161,7 @@ class FaceSlide(PlanePicker):
         self.clear_highlight()
         if self.group or self.alt:
             self.restore_region()
-            bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=False)
+            bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=self.group and self.adaptive)
             context.area.header_text_set(None)
         else:
             super().cancel(context)

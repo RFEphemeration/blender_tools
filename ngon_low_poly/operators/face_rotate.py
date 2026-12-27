@@ -4,7 +4,7 @@ import bpy
 import bmesh
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Matrix, Vector
-from ..geometry.grab import commit_grab
+from .fixed_region import FixedRegion
 from . import gesture
 from .interactive import FaceLocalFit, PlaneDrag
 from .common import selected
@@ -322,7 +322,8 @@ class RegionRotation:
         if not self.group:
             return super().capture_geometry()
         faces = [f for f in self.bm.faces if f.select]
-        self.original = {v: v.co.copy() for f in faces for v in f.verts}
+        self.region = FixedRegion(self.bm, faces, self.adaptive)
+        self.original = self.region.original
         self.initial_center = sum(self.original.values(), Vector()) / len(self.original)
         self.normals = {f: f.normal.copy() for f in faces}
         self.anchor = None
@@ -337,7 +338,7 @@ class RegionRotation:
         positions = {}
         for v, co in self.original.items():
             pivot = self.centers.get(v, origin)
-            positions[v.index] = pivot + matrix @ (co-pivot)
+            positions[v] = pivot + matrix @ (co-pivot)
         return positions
 
     def apply_edit(self, bm):
@@ -349,30 +350,25 @@ class RegionRotation:
         self.commit_rotation()
 
     def commit_rotation(self):
-        minimum = bpy.context.window_manager.ngon_min_width if self.adaptive else 0.
-        positions = self.group_positions()
-        matrix = Matrix.Rotation(self.angle, 3, Vector(self.axis))
-        commit_grab(self.bm, 'PUSH', Vector(), 0, self.adaptive, vertex=False,
-                    weld=False, group=True, minimum=minimum, positions=positions,
-                    target_normals={f.index: matrix @ n for f, n in self.normals.items()})
+        self.region.apply(self.group_positions(), Matrix.Rotation(self.angle, 3, Vector(self.axis)))
 
     def preview(self, context):
         if not self.group:
             return super().preview(context)
         self.error = ""
-        positions = self.group_positions()
-        for v in self.original:
-            v.co = positions[v.index]
-        self.bm.normal_update()
-        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=False)
+        self.restore()
+        try:
+            self.region.apply(self.group_positions(), Matrix.Rotation(self.angle, 3, Vector(self.axis)),
+                              preview=True)
+        except ValueError as exc:
+            self.error = str(exc)
+        self.refresh(context)
         self.status(context)
 
     def restore(self):
         if not self.group:
             return super().restore()
-        for v, co in self.original.items():
-            v.co = co
-        self.bm.normal_update()
+        self.region.restore()
 
     def refresh(self, context):
         if not self.group:

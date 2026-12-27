@@ -107,10 +107,6 @@ class PlanarShortcut(bpy.types.Operator):
 
 
 def register():
-    from ..geometry.strategies import FACE_RESOLUTIONS
-    bpy.types.WindowManager.ngon_face_resolution = bpy.props.EnumProperty(
-        name="Face Resolution", items=FACE_RESOLUTIONS, default='AUTO',
-        description="How single-face Translate and Rotate resolve neighboring geometry")
     bpy.types.WindowManager.ngon_adaptive = bpy.props.BoolProperty(
         name="Allow Topology Changes", default=True,
         description="Allow Grab, Rotate, Merge and Edge Dissolve to change neighboring topology")
@@ -132,5 +128,4 @@ def unregister():
         km, item = bindings.pop()
         km.keymap_items.remove(item)
     del bpy.types.WindowManager.ngon_min_width
-    del bpy.types.WindowManager.ngon_face_resolution
     del bpy.types.WindowManager.ngon_adaptive
