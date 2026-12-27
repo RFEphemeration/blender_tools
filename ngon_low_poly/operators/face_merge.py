@@ -21,5 +21,6 @@ class FaceMerge(RegionEdit, bpy.types.Operator):
             # Box selection can leave the previous active face outside the region.
             # Keep Adjust Last Operation in sync with the normal actually used.
             self.mode = 'AVERAGE'
+            self.report({'INFO'}, "Using Average because no selected face is active")
         merge_selection(bm, indices, active, None if self.mode == 'AUTO' else self.mode == 'AVERAGE', self.strict,
-                        getattr(self, 'adaptive', True))
+                        getattr(self, 'adaptive', True), report=lambda text: self.report({'INFO'}, text))

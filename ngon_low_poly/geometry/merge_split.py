@@ -109,8 +109,12 @@ def translate_panels(face, target):
         v.co = p
 
 
-def relax_rim(bm, face, target, *, partial=False, seed=None):
-    moves, tolerances = rim_positions(bm, face, target, partial=partial, seed=seed)
+def relax_rim(bm, face, target, *, partial=False, seed=None, common_plane=False):
+    moves, tolerances = rim_positions(bm, face, target, partial=partial, seed=seed, common_plane=common_plane)
+    if common_plane:
+        limit = .05 * max(e.calc_length() for e in face.edges)
+        if any((co-v.co).length > limit for v,co in moves.items()):
+            raise ValueError("Common-plane fit exceeds local travel")
     for v, co in moves.items():
         v.co = co
     for panel, bound in tolerances.items():
@@ -120,13 +124,35 @@ def relax_rim(bm, face, target, *, partial=False, seed=None):
             raise ValueError("Neighbor warp increased")
 
 
-def rim_positions(bm, face, target, *, partial=False, seed=None):
+def rim_positions(bm, face, target, *, partial=False, seed=None, common_plane=False):
     """Fit adjacent panels together, keeping all more distant planes fixed."""
     import numpy as np
 
     rim = set(face.verts)
     panels = sorted({f for v in rim for f in v.link_faces if f != face and len(f.verts) > 3},
                     key=lambda f: f.index)
+    if common_plane:
+        # Three noncollinear shared points determine the neighbor's plane.
+        # Fitting only the rim can instead drive an almost parallel panel
+        # toward a distant intersection. Include one ring, never flood.
+        from .limits import PLANAR
+        n = Vector(target.normal)
+        span = max(e.calc_length() for e in face.edges)
+        for panel in panels:
+            shared = set(face.verts).intersection(panel.verts)
+            if len(shared) < 3 or panel.normal.dot(n) < .99998:
+                continue
+            if max(abs(n.dot(v.co)-target.offset) for v in panel.verts) > max(PLANAR, .01*span):
+                continue
+            a = min(shared, key=lambda v:v.index)
+            b = max(shared, key=lambda v:(v.co-a.co).length_squared)
+            line = (b.co-a.co).normalized()
+            if any(line.cross(v.co-a.co).length > PLANAR for v in shared):
+                rim.update(panel.verts)
+        if len(rim) == len(face.verts):
+            raise ValueError("No nearly aligned neighbor sharing a bent rim")
+        panels = sorted({f for v in rim for f in v.link_faces if f != face and len(f.verts) > 3},
+                        key=lambda f: f.index)
     vertices = sorted({v for f in panels for v in f.verts} | rim, key=lambda v: v.index)
     # Bound the dense solve to a local neighborhood.
     if sum(len(f.verts) for f in panels) > 192 or len(vertices) > 128:

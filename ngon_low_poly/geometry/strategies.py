@@ -212,16 +212,25 @@ def clean_merge_rim(bm, face, candidates):
     return face
 
 
-def merge_selection(bm, indices, active, average, strict, adaptive):
+def merge_selection(bm, indices, active, average, strict, adaptive, report=None):
     from .topology import index_mesh
     choices = (False, True) if average is None and active in indices else (average is not False,)
     candidates = []
+    failures = {}
     for mode in choices:
         try:
             candidates.append(merge_trial(bm, indices, active, mode, strict, adaptive))
-        except ValueError:
-            if not candidates and mode == choices[-1]:
-                raise
+        except ValueError as exc:
+            label = "Average" if mode else f"Active face {active}"
+            failures[mode] = f"{label}: {exc}"
+    if not candidates:
+        raise ValueError(" | ".join(failures.values()))
+    if report and average is None:
+        if active not in indices:
+            report("Using Average because no selected face is active")
+        elif failures:
+            winner = "Average" if False in failures else "Active Face"
+            report(f"Using {winner}. {next(iter(failures.values()))}")
     # Stable minimum keeps the active plane on ties. Replay just the
     # winning validated strategy, without repeating its fallback search.
     _, apply = min(candidates, key=lambda item: item[0])
@@ -232,10 +241,19 @@ def merge_selection(bm, indices, active, average, strict, adaptive):
 def merge_trial(bm, indices, active, average, strict, adaptive):
     from .topology import validate_edit
 
+    failures = {}
+
     def attempt(strategy="fixed", warped_ok=False):
         def apply(mesh):
             edit(mesh, strategy)
-        return validate_edit(bm, apply, allow_existing_warp=warped_ok), apply
+        try:
+            return validate_edit(bm, apply, allow_existing_warp=warped_ok), apply
+        except ValueError as exc:
+            failures[strategy] = str(exc)
+            raise ValueError(f"{strategy}: {exc}") from exc
+
+    def rejected():
+        return ValueError(" | ".join(f"{method}: {reason}" for method, reason in failures.items()))
 
     def edit(mesh, strategy="fixed"):
         region = [mesh.faces[i] for i in indices]
@@ -261,21 +279,29 @@ def merge_trial(bm, indices, active, average, strict, adaptive):
         methods = ("translate", "relax", "partial", "hinge") if twisted else ("translate", "relax", "hinge")
         if not twisted and any(len(g.verts) == 3 for g in neighbors):
             methods = ("bridge", *methods)
+        if len(indices) == 2:
+            methods += ("common",)
         for method in methods:
             try:
                 return attempt(method, twisted)
             except ValueError:
                 continue
         if not adaptive:
-            raise ValueError("Cannot merge without changing neighboring topology") from None
+            raise rejected() from None
     if adaptive and len(indices) == 2:
         try:
             return attempt("collapse", True)
         except ValueError:
             pass
     if twisted:
-        return attempt("warped", True)
-    return attempt("split")
+        try:
+            return attempt("warped", True)
+        except ValueError:
+            pass
+    try:
+        return attempt("split", twisted)
+    except ValueError:
+        raise rejected() from None
 
 
 def solve_edge_move(drag):

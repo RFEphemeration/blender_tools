@@ -277,8 +277,8 @@ original slopes.
 Merge removes interior edges and vertices in one operation. **Fewest Faces**
 tries both normal modes and counts all resulting faces, including neighboring
 splits. Ties favor the active plane. Without an active face it uses Average.
-**Active Face**
-uses the plane of the last selected face. **Average** gives each face normal
+If only one mode succeeds, the operator report identifies the failed
+mode and the constraints that blocked its fits. **Active Face** uses the plane of the last selected face. **Average** gives each face normal
 weight proportional to its area and needs no active face. For two faces sharing one edge, the
 plane passes through that edge. Larger selections use the mean position
 of the boundary vertices. A single polygon cannot represent holes,
@@ -290,7 +290,9 @@ Merge and dissolve try to preserve all neighboring planes first. If those
 constraints conflict, adjacent triangles can tilt. Enable **Lock Neighbor
 Normals** to cancel instead. Active mode needs an incident active face.
 With the lock off, Merge can tilt adjacent panels together to avoid a
-crossing. Turning off **Allow Topology Changes** restricts the edit to
+crossing. A nearly aligned neighbor sharing three noncollinear boundary
+vertices can be fitted to the same plane while retaining its own face.
+Turning off **Allow Topology Changes** restricts the edit to
 removing the interior of the selection. Neighbors may move but cannot
 split. Merge can also leave already warped neighbors warped.
 The merged face and previously planar neighbors must remain planar.

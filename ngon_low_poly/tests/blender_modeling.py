@@ -382,7 +382,56 @@ if available('test rock'):
         assert counts['AUTO'] == counts[winner] < max(counts.values()), counts
 
 
+# Near-parallel quads can force a third panel onto their common plane.
+if available('make planar'):
+    for a,c in ((488,490),(491,498),(494,491),(498,495),(502,495)):
+        for mode in ('ACTIVE','AVERAGE','AUTO'):
+            bm = read('make planar')
+            ops.select_all(action='DESELECT')
+            f,g = bm.faces[a],bm.faces[c]
+            assert f.normal.dot(g.normal) > .99998
+            target = f.normal.copy()
+            if mode == 'AVERAGE':
+                target = (f.normal*f.calc_area()+g.normal*g.calc_area()).normalized()
+            f.select_set(True)
+            g.select_set(True)
+            bm.faces.active = f
+            before = {v:v.co.copy() for v in bm.verts}
+            count = len(bm.faces)
+            assert ops.ngon_merge(mode=mode) == {'FINISHED'}
+            assert len(bm.faces) == count-1 and not warped(bm.faces.active)
+            assert (bm.faces.active.normal-target).length < 1e-5
+            assert max((v.co-p).length for v,p in before.items() if v.is_valid) < .005
+
 from ngon_low_poly.geometry.strategies import merge_selection
+if available('test rock'):
+    bm = read('test rock').copy()
+    index_mesh(bm)
+    messages = []
+    merge_selection(bm,[23,1],23,None,False,True,report=messages.append)
+    assert 'Using Average' in messages[0] and 'Active face 23' in messages[0]
+    assert 'fixed:' in messages[0] and 'hinge:' in messages[0]
+    bm.free()
+
+# Flap rotates around the shared Y edge. The outer wall contains both
+# the old and rotated outer edge, so a rigid hinge is compatible.
+from ngon_low_poly.geometry.topology import merge_region
+for strategy in ('fixed','hinge'):
+    bm = bmesh.new()
+    v = [bm.verts.new((x,y,z)) for x,z in ((-1,0),(0,0),(.8,.6),(1.2,-.6)) for y in (0,1)]
+    for i in (0,2,4):
+        bm.faces.new([v[i],v[i+2],v[i+3],v[i+1]])
+    index_mesh(bm)
+    wall = bm.faces[2]
+    n = wall.normal.copy()
+    result = merge_region(bm,[0,1],0,False,strict=True,strategy=strategy)
+    index_mesh(bm)
+    assert len(bm.faces)==2 and len(result.verts)==6 and len(wall.verts)==4
+    assert (n-wall.normal).length < 1e-5 and abs(v[4].co.x-1)<1e-5
+    assert all(abs(w.co.z)<1e-5 for w in result.verts)
+    validate(bm,{})
+    bm.free()
+
 bm = bmesh.new()
 a,b,c,d = [bm.verts.new(p) for p in [(0,0,0),(1,0,0),(1,1,0),(0,1,.2)]]
 bm.faces.new([a,b,c])

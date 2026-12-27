@@ -169,7 +169,10 @@ def fit_region(faces, target, strict=False):
         moves = {}
         for v in {v for f in faces for v in f.verts}:
             fixed = [plane(f) for f in v.link_faces if f not in faces and len(f.verts) > 3]
-            moves[v] = closest_intersection(v.co, [target, *fixed])
+            try:
+                moves[v] = closest_intersection(v.co, [target, *fixed])
+            except ValueError as exc:
+                raise ValueError(f"vertex {v.index}, {len(fixed)} neighboring planes: {exc}") from exc
         for v, point in moves.items():
             v.co = point
 
@@ -252,15 +255,20 @@ def merge_region(bm, indices, active, average, strict=False, *, strategy="fixed"
             fit_merge_boundary(bm, face, target, flex=True)
         else:
             relax_rim(bm, face, target)
-    elif strategy in {"relax", "partial"}:
-        relax_rim(bm, face, target, partial=strategy == "partial")
+    elif strategy in {"relax", "partial", "common"}:
+        relax_rim(bm, face, target, partial=strategy == "partial", common_plane=strategy == "common")
     elif strategy in {"warped", "split"}:
         fit_merge_boundary(bm, face, target, flex=strategy == "split", keep_stationary=pair)
     else:
         fit_region({face}, target, strict)
     face.normal_update()
-    if face.normal.dot(Vector(target.normal)) < .99999:
-        raise ValueError("Merge would reverse or collapse the face")
+    alignment = face.normal.dot(Vector(target.normal))
+    if face.calc_area() < MIN_AREA:
+        raise ValueError("Merged boundary collapsed to zero area")
+    if alignment <= 0:
+        raise ValueError("Merged boundary reversed winding")
+    if alignment < .99999:
+        raise ValueError(f"Merged normal misses the target (dot {alignment:.6g})")
     return face
 
 
