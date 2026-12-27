@@ -17,12 +17,12 @@ def register():
     from .operators.face_merge import FaceMerge
     from .operators.transfer_normal import TransferNormal
     from .operators.dissolve import DissolveVertex, DissolveEdge
-    from .operators.planarize import MakePlanar
+    from .operators.planarize import MakePlanar, ConnectCorners
     from .operators.slide_cut import SlideCut
     from .operators.vertex_slide import VertexSlide
     from .operators.vertex_grab import VertexMove, VertexMoveTopology
-    from .operators.vertex_rip_merge import VertexRipMerge
-    from .operators.simplify import Simplify, CleanPlanes
+    from .operators.vertex_rip_merge import VertexRipMerge, VertexMerge
+    from .operators.simplify import Simplify, SimplifySettings, CleanPlanes
     from .operators.brush import BrushSettings, PlanarBrush
     from .ui.menus import NGON_MT_tools, menu
     from .ui.panels import NGON_PT_tools, NGON_PT_native, NGON_PT_brush
@@ -30,10 +30,10 @@ def register():
 
     global classes
     classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
-               EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, TransferNormal, MakePlanar,
+               EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, TransferNormal, MakePlanar, ConnectCorners,
                DissolveVertex, DissolveEdge, SlideCut, VertexSlide,
                VertexMove, VertexMoveTopology,
-               VertexRipMerge, Simplify, CleanPlanes, BrushSettings, PlanarBrush, NGON_MT_tools, NGON_PT_tools,
+               VertexRipMerge, VertexMerge, Simplify, SimplifySettings, CleanPlanes, BrushSettings, PlanarBrush, NGON_MT_tools, NGON_PT_tools,
                NGON_PT_brush, NGON_PT_native,
                shortcuts.PlanarShortcut)
     for cls in classes:

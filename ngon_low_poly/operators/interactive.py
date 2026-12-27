@@ -216,7 +216,8 @@ class PlaneDrag(MeshEdit):
             if not getattr(self, self.amount_property):
                 self.cancel(context)
                 return {'CANCELLED'}
-            self.confirm(context)
+            if self.confirm(context) is False:
+                return {'RUNNING_MODAL'}
             context.area.header_text_set(None)
             return {'FINISHED'}
         return {'RUNNING_MODAL'}

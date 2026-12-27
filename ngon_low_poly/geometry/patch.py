@@ -12,6 +12,70 @@ class CornerFanError(ValueError):
     """The incident planes cannot be reconnected into a unique fan."""
 
 
+def fan_choices(vertex, active, target, planes):
+    """Cut consecutive rays or keep a block of panels at the old apex."""
+    loop = next(l for l in active.loops if l.vert == vertex)
+    fixed = []
+    for _ in range(len(vertex.link_faces)-1):
+        loop = loop.link_loop_prev.link_loop_radial_next
+        fixed.append(loop.face)
+
+    @lru_cache(None)
+    def intersection(a, b):
+        return closest_intersection(vertex.co, (target, planes[a], planes[b]))
+
+    # The two extremes are full truncation and extension of the two
+    # bordering panels. A saddle may need a mixture of the two.
+    count = len(fixed)
+    skips = [0, count-2, *range(1, count-2)]
+    for skip in skips:
+        for i in range(count-skip-1 if skip else 1):
+            sides = fixed[:i+1] + fixed[i+1+skip:]
+            try:
+                corners = [(intersection(a, b), {active, a, b})
+                           for a, b in zip(sides, sides[1:])]
+            except ValueError:
+                continue
+            if skip:
+                corners.append((tuple(vertex.co), set(fixed[i:i+skip+2])))
+            yield corners
+
+
+def fan_cost(vertex, corners):
+    """Rank locally simple paths first. Final validation uses the entire island."""
+    from mathutils.geometry import intersect_line_line_2d
+    crossings = 0
+    for loop in vertex.link_loops:
+        children = {i: fs for i, (_, fs) in enumerate(corners) if loop.face in fs}
+        path = chain(children, set(loop.link_loop_prev.edge.link_faces), set(loop.edge.link_faces))
+        if len(path) == 1:
+            continue
+        points = [loop.link_loop_prev.vert.co, *(corners[i][0] for i in path),
+                  loop.link_loop_next.vert.co]
+        axis = max(range(3), key=lambda i: abs(loop.face.normal[i]))
+        flat = [(p[(axis+1)%3], p[(axis+2)%3]) for p in points]
+        for i in range(len(flat)-1):
+            for j in range(i+2, len(flat)-1):
+                if intersect_line_line_2d(flat[i], flat[i+1], flat[j], flat[j+1]) is not None:
+                    crossings += 1
+    return crossings, sum(dist(p, vertex.co)**2 for p, _ in corners)
+
+
+def trim_options(active, target, planes):
+    from itertools import islice
+    options = {}
+    for v in active.verts:
+        if len(v.link_faces) < 4 or not all(e.is_manifold for e in v.link_edges):
+            continue
+        if abs(dot(target.normal, v.co)-target.offset) <= CONTACT:
+            continue
+        choices = islice(fan_choices(v, active, target, planes), 32)
+        best = min(choices, key=lambda c: fan_cost(v, c), default=None)
+        if best:
+            options[v] = best
+    return options
+
+
 def split_fan(vertex, active, target, planes):
     """Triangulate the cyclic list of incident planes, not the mesh faces.
 
@@ -132,7 +196,7 @@ class CornerLayout:
                 and all(p is self.points[i] or i in self.rings[0]
                         for i, p in enumerate(points)))
 
-    def rebuild(self, planes, target, secondary=None, *, alternate=None):
+    def rebuild(self, planes, target, secondary=None, *, alternate=(), trims=None):
         active = self.faces[0]
         points = self.points.copy()
         groups = self.groups.copy()
@@ -143,8 +207,9 @@ class CornerLayout:
                 moving.setdefault(v, secondary)
         for v, face in moving.items():
             support = target if face == active else planes[face]
-            corners = corner_points(v, face, support, planes)
-            if v == alternate:
+            override = trims.get(v) if trims else None
+            corners = override or corner_points(v, face, support, planes)
+            if not override and v in alternate:
                 corners = alternate_split(v, active, target, planes, corners)
             # Keep the original point slot. Only new children need extra
             # storage and only their incident rings need a fan traversal.
@@ -160,7 +225,9 @@ class CornerLayout:
             for loop in v.link_loops:
                 ring = loops[self.face_ids[loop.face]]
                 i = ring.index(first)
-                ring[i:i+1] = chain(children, set(loop.link_loop_prev.edge.link_faces),
+                sector = ({j: fs for j, fs in children.items() if loop.face in fs}
+                          if trims else children)
+                ring[i:i+1] = chain(sector, set(loop.link_loop_prev.edge.link_faces),
                                     set(loop.edge.link_faces))
         resolve_rim(self.faces, planes, target, groups, points, loops, secondary)
         return points, loops

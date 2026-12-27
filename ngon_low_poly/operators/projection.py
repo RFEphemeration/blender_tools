@@ -82,6 +82,33 @@ class DragView:
         t = u*start / ((1-u)*end + u*start)
         return other, min(.9999, t)
 
+    def snap_contact(self, vertex, delta):
+        from ..geometry.grab import reachable
+        start = self.project(vertex.co)
+        if not start or delta.length < SNAP_PIXELS:
+            return None
+        cursor = start[0] + delta
+        points = {v: self.project(v.co) for v in reachable(vertex) if v != vertex}
+        hits = [((p[0]-cursor).length, p[1], v.index, v.co)
+                for v, p in points.items() if p and (p[0]-cursor).length <= SNAP_PIXELS]
+        if hits:
+            return min(hits)[-1].copy()
+        for edge in {e for v in points for e in v.link_edges if not e.hide}:
+            a, b = edge.verts
+            p, q = points.get(a), points.get(b)
+            if not p or not q:
+                continue
+            ray = q[0]-p[0]
+            if not ray.length_squared:
+                continue
+            t = ray.dot(cursor-p[0])/ray.length_squared
+            if 0 < t < 1:
+                distance = (p[0]+ray*t-cursor).length
+                if distance <= SNAP_PIXELS:
+                    u = t*p[1]/((1-t)*q[1]+t*p[1])
+                    hits.append((distance, p[1]+u*(q[1]-p[1]), edge.index, a.co.lerp(b.co, u)))
+        return min(hits)[-1] if hits else None
+
     def snap_neighbor(self, vertex, delta):
         # Avoid welding to an edge that projects onto the starting point.
         candidates = [((ray-delta).length, other.index, other)
@@ -90,15 +117,16 @@ class DragView:
         return min(candidates)[2] if candidates else None
 
 
-def cursor_offset(context, center, delta, lock=None):
+def cursor_offset(context, center, delta, lock=None, *, axis=None):
     """Unproject screen pixels at the selection depth in object space."""
     projection = DragView(context)
     matrix, size = projection.matrix, projection.size
     clip = matrix @ center.to_4d()
     if abs(clip.w) < 1e-8:
         return Vector()
-    if lock:
-        axis = Vector(tuple(float(k == lock) for k in 'XYZ'))
+    if lock or axis is not None:
+        if axis is None:
+            axis = Vector(tuple(float(k == lock) for k in 'XYZ'))
         direction = matrix @ Vector((*axis, 0))
         # Derivative of the projected local axis, in pixels per local unit.
         ray = (direction.xy - clip.xy * (direction.w/clip.w)) / clip.w

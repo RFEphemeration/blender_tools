@@ -13,6 +13,8 @@ class FaceMerge(RegionEdit, bpy.types.Operator):
             raise ValueError("Select at least two connected faces")
         active = bm.faces.active.index if bm.faces.active else None
         if self.mode == 'ACTIVE' and active not in indices:
-            raise ValueError("Make one selected face active")
+            # Box selection can leave the previous active face outside the region.
+            # Keep Adjust Last Operation in sync with the normal actually used.
+            self.mode = 'AVERAGE'
         merge_selection(bm, indices, active, self.mode == 'AVERAGE', self.strict,
                         getattr(self, 'adaptive', True))

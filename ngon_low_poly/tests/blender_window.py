@@ -112,34 +112,22 @@ def scenario():
     first = coords()
     print('Brush vertices',len(first),flush=True)
     assert first != original
+    send('LEFTMOUSE')
+    yield
+    send('RIGHTMOUSE')
+    yield
+    send('LEFTMOUSE','RELEASE')
+    yield
+    assert first == coords()
     send('N')
-    yield
-    assert first != coords()
-    send('LEFT_ARROW')
-    yield
-    assert first == coords()
-    send('FIVE')
-    send('WHEELUPMOUSE')
-    yield
-    assert first != coords()
-    send('WHEELDOWNMOUSE')
-    yield
-    assert first == coords()
-    send('TAB')
-    yield
-    assert original == coords()
-    send('TAB')
-    yield
-    send('ESC')
-    yield
-    assert original == coords()
-    brush()
     send('LEFTMOUSE')
     send('LEFTMOUSE','RELEASE')
     yield
-    send('RET')
+    second = coords()
+    assert first != second
+    send('ESC')
     yield
-    assert first == coords()
+    assert second == coords()
     assert not any('ngon_brush' in op.bl_idname for op in window.modal_operators)
     for presses in (1, 2, 3):
         with bpy.context.temp_override(window=window,area=area,region=viewport):

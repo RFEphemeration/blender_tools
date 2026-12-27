@@ -13,6 +13,38 @@ addon.register()
 ops = bpy.ops.mesh
 
 
+def check_plane_pick():
+    from types import SimpleNamespace
+    from mathutils import Matrix
+    from ngon_low_poly.operators.edge_grab import PlanePicker
+
+    bm = bmesh.new()
+    try:
+        for z in (6, 3, 0):
+            bmesh.ops.create_cube(bm, size=2, matrix=Matrix.Translation((0, 0, z)))
+        index_mesh(bm)
+        for f in bm.faces:
+            f.select_set(False)
+            if f.calc_center_median().z > 4:
+                f.hide_set(True)
+        bottom = min(bm.faces, key=lambda f: f.calc_center_median().z)
+        top = next(f for f in bm.faces if f.calc_center_median().z == 1)
+        bottom.select_set(True)
+        picker = PlanePicker()
+        picker.bm = bm
+        picker.capture_planes(SimpleNamespace(area=None), [bottom], Vector())
+        assert len(picker.plane_sources) == 6
+        hit = picker.plane_tree.ray_cast((0, 0, 10), (0, 0, -1))[2]
+        assert hit is not None
+        assert picker.planes[picker.reference_plane(hit)][0] == top.index
+        assert picker.reference_plane(None) == 0
+    finally:
+        bm.free()
+
+
+check_plane_pick()
+
+
 def cube():
     if bpy.context.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
@@ -383,6 +415,25 @@ for vertex in (True, False):
         assert abs(delta.dot(w)-.03) < 1e-5
     validate(bm, {})
 print("Oblique face-plane offsets passed")
+# An outgoing edge can follow the plane at one end. After an adjacent
+# split even the fragment that no longer touches it remains usable in F9.
+for split in (False, True):
+    bm, v = cube()
+    top = max(v.link_faces, key=lambda f: f.normal.z)
+    edge = next(e for e in v.link_edges if e not in top.edges)
+    edge.select_set(True)
+    if split:
+        bmesh.utils.face_split(top, *(p for p in top.verts if p.co.x != p.co.y))
+        index_mesh(bm)
+        top = next(f for f in bm.faces if f.normal.z > .99 and v not in f.verts)
+    starts = [p.co.copy() for p in edge.verts]
+    assert ops.ngon_move_edge_topology(plane_ids=str(top.index), plane_face=f'F{top.index}',
+                                       plane_u=.08, plane_v=.03) == {'FINISHED'}
+    for start in starts:
+        end = start + Vector((.08, .03, 0))
+        assert min((p.co-end).length for p in bm.verts if p.select) < 1e-5
+    validate(bm, {})
+print("Edge offsets on whole and split reference faces passed")
 # A local fit can retain an open panel without moving a separate island.
 bpy.ops.object.mode_set(mode='OBJECT')
 ops.primitive_plane_add()

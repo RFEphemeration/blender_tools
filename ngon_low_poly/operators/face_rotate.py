@@ -1,14 +1,38 @@
-from math import atan, radians, degrees
+from math import pi, radians, degrees
 from itertools import combinations
 import bpy
+import bmesh
 from bpy_extras.view3d_utils import location_3d_to_region_2d
-from mathutils import Vector
+from mathutils import Matrix, Vector
+from ..geometry.grab import commit_grab
 from . import gesture
 from .interactive import FaceLocalFit, PlaneDrag
 from .common import selected
 from ..geometry.limits import contact_radius, last_valid, PLANAR
 from ..geometry.planes import Plane
 from ..geometry.constraints import affected_vertices, fit, plane, rotation_limit
+
+
+def transform_pivot(context, bm, element):
+    """Resolve the viewport pivot once, in the original object's coordinates."""
+    mode = context.tool_settings.transform_pivot_point
+    if mode == 'CURSOR':
+        return context.edit_object.matrix_world.inverted_safe() @ context.scene.cursor.location
+    if mode == 'ACTIVE_ELEMENT':
+        active = bm.select_history.active
+        if active is None and bm.faces.active and bm.faces.active.select:
+            active = bm.faces.active
+        if isinstance(active, bmesh.types.BMVert):
+            return active.co.copy()
+        if isinstance(active, bmesh.types.BMEdge):
+            return (active.verts[0].co + active.verts[1].co) / 2
+        if isinstance(active, bmesh.types.BMFace):
+            return active.calc_center_median()
+    if mode == 'BOUNDING_BOX_CENTER' and isinstance(element, bmesh.types.BMFace):
+        points = [v.co for f in bm.faces if f.select for v in f.verts]
+        return Vector([(min(axis) + max(axis)) / 2 for axis in zip(*points)])
+    # Median and individual origins coincide for one selected face or edge.
+    return None
 
 
 class RotationDrag(PlaneDrag):
@@ -22,6 +46,29 @@ class RotationDrag(PlaneDrag):
 
     hint = "X/Y/Z: local axis   D: dynamic   "
     amount_property = "angle"
+
+    def capture_pivot(self, context):
+        bm = bmesh.from_edit_mesh(context.edit_object.data)
+        try:
+            face = self.reference_face(bm)
+        except ValueError:
+            return  # The regular selection check reports the problem.
+        point = transform_pivot(context, bm, getattr(self, 'edge', face))
+        self.use_center = point is None
+        if getattr(self, 'group', False):
+            self.individual = context.tool_settings.transform_pivot_point == 'INDIVIDUAL_ORIGINS'
+        if point is not None:
+            self.pivot = point
+
+    def invoke(self, context, event):
+        self.capture_pivot(context)
+        return super().invoke(context, event)
+
+    def execute(self, context):
+        # F9 and redo replay the captured point even if the cursor has moved.
+        if not self.properties.is_property_set("use_center"):
+            self.capture_pivot(context)
+        return super().execute(context)
 
     def draw(self, context):
         self.layout.prop(self, "angle")
@@ -37,7 +84,6 @@ class RotationDrag(PlaneDrag):
         return self.normals[self.face]
 
     def begin_drag(self, context):
-        self.use_center = True
         self.axis_name = 'D'
         # Sidebar invocations have UI-region coordinates. Work in window
         # pixels so the same projection works from a panel, menu or shortcut.
@@ -46,14 +92,27 @@ class RotationDrag(PlaneDrag):
             region = next(r for r in context.area.regions if r.type == 'WINDOW')
         view = context.region_data or context.space_data.region_3d
         world = context.edit_object.matrix_world
-        center = world @ self.drag_center()
+        center = world @ (self.drag_center() if self.use_center else Vector(self.pivot))
         point = location_3d_to_region_2d(region, view, center)
+        if not self.use_center and (point is None or not (0 <= point.x < region.width and 0 <= point.y < region.height)):
+            # Keep an offscreen pivot usable with a visible mouse origin.
+            point = location_3d_to_region_2d(region, view, world @ self.drag_center())
         if point is None or not (0 <= point.x < region.width and 0 <= point.y < region.height):
             raise ValueError("Bring the rotation center into view before rotating")
         self.origin = Vector((region.x + round(point.x), region.y + round(point.y)))
         # Normal directions transform by inverse transpose, so the reverse
         # map from view space to object space uses the transpose.
         self.to_local = (view.view_matrix @ world).to_3x3().transposed()
+        slot = context.scene.transform_orientation_slots[0]
+        z = Vector((0, 0, 1))
+        world_axes = {'GLOBAL': Matrix.Identity(3), 'VIEW': view.view_matrix.inverted_safe().to_3x3(),
+                      'CURSOR': context.scene.cursor.matrix.to_3x3()}
+        basis = slot.custom_orientation.matrix if slot.custom_orientation else world_axes.get(slot.type)
+        self.drag_normal = self.tilt_vector().normalized()
+        if basis is not None:
+            self.drag_normal = (world.to_3x3().inverted_safe() @ basis @ z).normalized()
+        elif slot.type == 'LOCAL':
+            self.drag_normal = z
         self.tilt_mouse = self.origin.copy()
         self.last_x = int(self.origin.x)
         context.window.cursor_warp(self.last_x, int(self.origin.y))
@@ -83,18 +142,19 @@ class RotationDrag(PlaneDrag):
             # Keep the dynamic pointer in sync during precision axis drags.
             return PlaneDrag.handle_motion(self, event)
         delta = mouse - self.origin
-        direction = self.to_local @ delta.to_3d()
-        axis = self.tilt_vector().cross(direction)
+        # Transport the entire screen compass onto the tangent plane.
+        # Projecting individual rays loses one degree of freedom edge-on.
+        normal = getattr(self, 'drag_normal', None)
+        if normal is None:
+            normal = self.tilt_vector().normalized()
+        view = self.to_local.to_quaternion()
+        front = view @ Vector((0, 0, 1))
+        facing = normal if normal.dot(front) >= 0 else -normal
+        tangent = front.rotation_difference(facing) @ (view @ delta.to_3d())
         self.pixels = delta.length
-        if axis.length <= 1e-6 * direction.length:
-            self.pixels = 0.0
-        else:
-            self.axis = tuple(axis.normalized())
-            # Near an edge-on view the projected drag can cross zero
-            # in one pixel. Fade the tilt continuously through that line.
-            t = min(1.0, 2.0 * axis.length / direction.length)
-            self.pixels *= t * (2.0 - t)
-        self.angle = atan(self.pixels / 220.0)
+        if self.pixels:
+            self.axis = tuple(normal.cross(tangent).normalized())
+        self.angle = pi * min(1.0, self.pixels / 880.0)
         return True
 
     def set_amount(self, pixels):
@@ -214,7 +274,7 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
         else:
             self.error = ""
 
-    def apply_edit(self, bm):
+    def apply_single(self, bm):
         # Numeric input and redo use exactly the same contact search.
         self.bm = bm
         self.face, = selected(bm, 1)
@@ -225,6 +285,115 @@ class FaceRotationDrag(FaceLocalFit, RotationDrag):
             raise ValueError("Rotation exceeds the available travel")
 
 
-class FaceRotate(FaceRotationDrag, bpy.types.Operator):
+def region_centers(faces):
+    """Shared vertices keep adjacent panels in one rigid component."""
+    remaining = set(faces)
+    centers = {}
+    while remaining:
+        pending = [remaining.pop()]
+        vertices = set()
+        while pending:
+            for v in pending.pop().verts:
+                if v in vertices:
+                    continue
+                vertices.add(v)
+                for f in v.link_faces:
+                    if f in remaining:
+                        remaining.remove(f)
+                        pending.append(f)
+        center = sum((v.co for v in sorted(vertices, key=lambda v: v.index)), Vector()) / len(vertices)
+        centers.update(dict.fromkeys(vertices, center))
+    return centers
+
+
+class RegionRotation:
+    """Keep the one-face plane solver and rotate larger selections rigidly."""
+    group = False
+    individual: bpy.props.BoolProperty(name="Individual Origins", options={'HIDDEN', 'SKIP_SAVE'})
+
+    def reference_face(self, bm):
+        faces = [f for f in bm.faces if f.select]
+        if not faces:
+            raise ValueError("Select at least one face")
+        self.group = len(faces) > 1
+        return bm.faces.active if bm.faces.active in faces else faces[0]
+
+    def capture_geometry(self):
+        if not self.group:
+            return super().capture_geometry()
+        faces = [f for f in self.bm.faces if f.select]
+        self.original = {v: v.co.copy() for f in faces for v in f.verts}
+        self.initial_center = sum(self.original.values(), Vector()) / len(self.original)
+        self.normals = {f: f.normal.copy() for f in faces}
+        self.anchor = None
+        self.centers = region_centers(faces) if self.individual and self.use_center else {}
+
+    def group_positions(self):
+        axis = Vector(self.axis)
+        if not axis.length_squared:
+            raise ValueError("Choose a rotation axis")
+        matrix = Matrix.Rotation(self.angle, 3, axis)
+        origin = self.initial_center if self.use_center else Vector(self.pivot)
+        positions = {}
+        for v, co in self.original.items():
+            pivot = self.centers.get(v, origin)
+            positions[v.index] = pivot + matrix @ (co-pivot)
+        return positions
+
+    def apply_edit(self, bm):
+        self.bm = bm
+        self.face = self.reference_face(bm)
+        if not self.group:
+            return self.apply_single(bm)
+        self.capture_geometry()
+        self.commit_rotation()
+
+    def commit_rotation(self):
+        minimum = bpy.context.window_manager.ngon_min_width if self.adaptive else 0.
+        positions = self.group_positions()
+        matrix = Matrix.Rotation(self.angle, 3, Vector(self.axis))
+        commit_grab(self.bm, 'PUSH', Vector(), 0, self.adaptive, vertex=False,
+                    weld=False, group=True, minimum=minimum, positions=positions,
+                    target_normals={f.index: matrix @ n for f, n in self.normals.items()})
+
+    def preview(self, context):
+        if not self.group:
+            return super().preview(context)
+        self.error = ""
+        positions = self.group_positions()
+        for v in self.original:
+            v.co = positions[v.index]
+        self.bm.normal_update()
+        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=False)
+        self.status(context)
+
+    def restore(self):
+        if not self.group:
+            return super().restore()
+        for v, co in self.original.items():
+            v.co = co
+        self.bm.normal_update()
+
+    def refresh(self, context):
+        if not self.group:
+            return super().refresh(context)
+        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=self.adaptive)
+        context.area.tag_redraw()
+
+    def confirm(self, context):
+        if not self.group:
+            return super().confirm(context)
+        self.restore()
+        try:
+            self.commit_rotation()
+        except (ValueError, RuntimeError) as exc:
+            self.preview(context)
+            self.error = str(exc)
+            self.status(context)
+            return False
+        self.refresh(context)
+
+
+class FaceRotate(RegionRotation, FaceRotationDrag, bpy.types.Operator):
     bl_idname = "mesh.ngon_rotate"
     bl_label = "Rotate Face Plane"

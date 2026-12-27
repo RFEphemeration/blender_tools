@@ -4,6 +4,23 @@ from .planes import Plane, cross, scale
 from .intersections import closest_intersection
 
 
+def average_normal(faces):
+    """Weight each original unit normal by its object-space surface area."""
+    from mathutils import Vector
+    x = y = z = total = 0.0
+    for face in faces:
+        area = face.calc_area()
+        nx, ny, nz = face.normal
+        x += area * nx
+        y += area * ny
+        z += area * nz
+        total += area
+    length = hypot(x, y, z)
+    if length <= 1e-6 * total:
+        raise ValueError("Selected normals cancel out. Choose Active Face")
+    return Vector((x / length, y / length, z / length))
+
+
 def plane(face):
     if len(face.verts) == 3:
         # BMesh stores both normals and centers in single precision.
@@ -31,6 +48,32 @@ def local_face_moves(face, target, twisted, limit=None):
         if limit is not None and (point-v.co).length > limit:
             raise ValueError("Rotation exceeds the corner travel limit")
         moves[v] = point
+    return moves
+
+
+def partial_rim(face, target, warped_faces, factor):
+    """Retain feasible supports independently at each corner of a large rim."""
+    from itertools import combinations
+    from mathutils import Vector
+    moves = {}
+    for v in face.verts:
+        projection = Vector(closest_intersection(v.co, [target]))
+        radius = factor * (projection-v.co).length + PLANAR
+        fixed = [plane(f) for f in v.link_faces
+                 if f != face and f not in warped_faces and len(f.verts) > 3]
+        moves[v] = projection
+        for count in (2, 1):
+            options = []
+            for subset in combinations(fixed, count):
+                try:
+                    point = Vector(closest_intersection(v.co, [target, *subset]))
+                except ValueError:
+                    continue
+                if (point-v.co).length <= radius:
+                    options.append(point)
+            if options:
+                moves[v] = min(options, key=lambda p: (p-v.co).length_squared)
+                break
     return moves
 
 

@@ -4,7 +4,7 @@ from math import isfinite
 import bmesh
 from mathutils import Vector
 from .planes import Plane
-from .constraints import plane, fit, warped
+from .constraints import average_normal, plane, fit, warped
 from .merge_split import fit_merge_boundary, relax_rim
 from .intersections import closest_intersection
 from mathutils.geometry import intersect_line_line_2d
@@ -178,9 +178,7 @@ def merge_region(bm, indices, active, average, strict=False, *, strategy="fixed"
             first, second = second, first
         return merge_faces(bm, first, second, average, strict)
     if average:
-        normal = sum((f.normal for f in faces), Vector())
-        if normal.length < 1e-6 * len(faces):
-            raise ValueError("Selected normals cancel out. Choose Active Face")
+        normal = average_normal(faces)
         if pair:
             center = (edges - set(rim)).pop().verts[0].co
         else:
@@ -188,14 +186,46 @@ def merge_region(bm, indices, active, average, strict=False, *, strategy="fixed"
         target = Plane.through(normal, center)
     else:
         target = plane(bm.faces[active])
+    if strategy == "hinge":
+        if not pair or any(warped(f) for f in faces):
+            raise ValueError("Hinge requires two flat panels")
+        seed = {}
+        shared = next(iter(edges-set(rim)))
+        origin = shared.verts[0].co.copy()
+        for panel in faces:
+            rotation = panel.normal.rotation_difference(Vector(target.normal))
+            for v in panel.verts:
+                if v not in shared.verts:
+                    seed[v] = origin + rotation @ (v.co-origin)
     result = bmesh.ops.dissolve_faces(bm, faces=faces, use_verts=False)['region']
     if len(result) != 1 or set(result[0].verts) != boundary:
         raise ValueError("Unable to form one polygon from the selection")
     face = result[0]
-    if strategy == "relax":
-        relax_rim(bm, face, target)
+    if strategy == "hinge":
+        relax_rim(bm, face, target, partial=True, seed=seed)
+    elif strategy == "translate":
+        from .merge_split import translate_panels
+        translate_panels(face, target)
+    elif strategy == "collapse":
+        # Only consume a short outer edge of a sliver, never a broad panel.
+        edge = min(face.edges, key=lambda e: (e.calc_length(), e.index))
+        if len(face.verts) < 4 or edge.calc_length() > .15 * max(e.calc_length() for e in face.edges):
+            raise ValueError("No short rim edge to collapse")
+        a, b = sorted(edge.verts, key=lambda v: abs(Vector(target.normal).dot(v.co)-target.offset))
+        bmesh.ops.weld_verts(bm, targetmap={b:a})
+        boundary.remove(b)
+        face = next((f for f in a.link_faces if set(f.verts) == boundary), None)
+        if face is None:
+            raise ValueError("Collapse lost the selected face")
+        bm.normal_update()
+        if average:
+            fit_merge_boundary(bm, face, target, flex=True)
+        else:
+            relax_rim(bm, face, target)
+    elif strategy in {"relax", "partial"}:
+        relax_rim(bm, face, target, partial=strategy == "partial")
     elif strategy in {"warped", "split"}:
-        fit_merge_boundary(bm, face, target, flex=strategy == "split")
+        fit_merge_boundary(bm, face, target, flex=strategy == "split", keep_stationary=pair)
     else:
         fit_region({face}, target, strict)
     face.normal_update()
@@ -211,7 +241,7 @@ def merge_faces(bm, a, b, average, strict=False):
     edge = shared.pop()
     target = plane(a)
     if average:
-        target = Plane.through(a.normal + b.normal, edge.verts[0].co)
+        target = Plane.through(average_normal((a, b)), edge.verts[0].co)
     fit_region({a, b}, target, strict)
     boundary = set(a.verts) | set(b.verts)
     bmesh.ops.dissolve_edges(bm, edges=[edge], use_verts=False)

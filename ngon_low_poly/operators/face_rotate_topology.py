@@ -2,16 +2,19 @@
 from itertools import combinations
 import bpy
 import bmesh
-from .face_rotate import RotationDrag, FaceRotationDrag
+from . import gesture
+from .face_rotate import RotationDrag, FaceRotationDrag, RegionRotation
 from .face_translate import TranslationDrag
+from .face_slide import FaceSlide
 from ..geometry.contacts import rim_contacts
+from ..geometry.patch import CornerLayout, trim_options
 from ..geometry.strategies import solve_face
 from ..geometry.slide import clip_slide
 from .common import selected
 from .island_preview import TransformSession, IslandPreview, SlideSnap
 from ..geometry.constraints import rotation_limit
-from ..geometry.limits import CONTACT
-from ..geometry.planes import dot
+from ..geometry.limits import CONTACT, PLANAR
+from ..geometry.planes import Plane, add, scale, dot
 from ..geometry.topology import validate_patch
 from ..geometry.replacement import supported_replacement
 from ..geometry.solid import ConvexSolid
@@ -21,6 +24,8 @@ class RotationSession(TransformSession):
     def __init__(self, bm, active):
         super().__init__(bm, active)
         self.limit = rotation_limit(active)
+        # The trim retry rebuilds the entire island from its supporting planes.
+        self.trim_safe = all(e.calc_length() >= PLANAR for e in self.edges)
         self.solid = None
         if self.convex:
             # Only facets touching the removed plane can gain new neighbors.
@@ -81,9 +86,63 @@ class RotationSession(TransformSession):
         self.coordinate_result = verts, faces
         return self.coordinate_result
 
-    def translate(self, distance):
+    used_shelf = False
+
+    def translate(self, distance, shelves=True):
+        self.used_shelf = False
         active = self.faces[0]
         target = self.planes[active].translated(distance)
+        if not shelves or not self.closed or self.solid or self.warped or abs(distance) > self.limit:
+            return self.generate(target, distance=distance)
+        from ..geometry.shelf import retract, extend
+        try:
+            result = retract(self, distance)
+            if result:
+                return result
+        except ValueError:
+            pass
+        try:
+            return self.rebuild_translation(target, distance)
+        except ValueError:
+            pass
+        try:
+            return self.trim_neighbors(target)
+        except ValueError:
+            pass
+        # Find the last section using only supported solutions. Do not
+        # overwrite a displayed coordinate preview during the search.
+        self.coordinate_result = None
+        lo, hi = 0., distance
+        sections = []
+        for _ in range(12):
+            mid = (lo + hi) / 2
+            try:
+                section_plane = self.planes[active].translated(mid)
+                try:
+                    verts, faces = self.rebuild_translation(section_plane, mid)
+                except ValueError:
+                    verts, faces = self.trim_neighbors(section_plane, continue_split=False)
+            except ValueError:
+                hi = mid
+                continue
+            ids = {v: i for i, v in enumerate(verts)}
+            sections.append((mid, [v.co.copy() for v in verts],
+                             {k: [ids[v] for v in f.verts] for k, f in faces.items()}))
+            self.delete(verts)
+            lo = mid
+        # A very thin shelf may fail the planarity test at float precision.
+        # Retry nearby sections only, never jump back to the original rim.
+        for depth, points, rings in reversed(sections):
+            if abs(lo-depth) > .005 * abs(distance):
+                break
+            if abs(distance-depth) <= 1e-5:
+                continue
+            try:
+                result = self.stage(extend(points, rings, self.supports, distance-depth, target))
+                self.used_shelf = True
+                return result
+            except ValueError:
+                continue
         return self.generate(target, distance=distance)
 
     def rebuild_translation(self, target, distance):
@@ -103,9 +162,44 @@ class RotationSession(TransformSession):
     def generate(self, target, distance=None):
         return solve_face(self, target, distance)
 
-    def rebuild_rotation(self, target, *, alternate=None):
+    def trim_neighbors(self, target, *, continue_split=True):
+        # Fan reconstruction assumes distinct intersections can still be
+        # resolved after a second edit on the rebuilt island.
+        if not self.trim_safe:
+            raise ValueError("Existing edge is below the plane fitting tolerance")
+        trims = trim_options(self.faces[0], target, self.planes)
+        if not trims:
+            raise ValueError("No crowded corners to trim")
+        try:
+            return self.rebuild_rotation(target, trims=trims)
+        except ValueError:
+            if not continue_split or not any(len(v.link_faces) > 4 for v in trims):
+                raise
+
+        # Resolve the initial split before testing subsequent edge crossings.
+        # Interpolate plane equations so corners on the pivot stay stationary.
+        start = self.supports[0]
+        n = add(scale(start.normal, .99), scale(target.normal, .01))
+        inv = dot(n, n) ** -.5
+        early = Plane(scale(n, inv), (.99*start.offset + .01*target.offset)*inv)
+        verts, faces = self.trim_neighbors(early, continue_split=False)
+        try:
+            if set(faces) != set(range(len(self.faces))):
+                raise ValueError("Initial split changed the supporting panels")
+            layout = CornerLayout([faces[i] for i in range(len(faces))])
+            planes = {faces[i]: p for i, p in enumerate(self.supports)}
+            planes[faces[0]] = early
+            points, loops = layout.rebuild(planes, target)
+            if not loops.get(0):
+                raise ValueError("Split lost the selected face")
+            self.check_travel(points, self.limit, set(loops[0]))
+            return self.build(points, loops, target)
+        finally:
+            self.delete(verts)
+
+    def rebuild_rotation(self, target, *, alternate=(), trims=None):
         points, faces = (self.solid.cut(target) if self.solid else
-                         self.layout.rebuild(self.planes, target, alternate=alternate))
+                         self.layout.rebuild(self.planes, target, alternate=alternate, trims=trims))
         if 0 not in faces:
             raise ValueError("Rotation collapsed the selected face")
         self.check_travel(points, self.limit, set(faces[0]))
@@ -114,13 +208,13 @@ class RotationSession(TransformSession):
         return self.build(points, faces, target)
 
 
-class FaceRotateTopology(IslandPreview, FaceRotationDrag, bpy.types.Operator):
+class FaceRotateTopology(RegionRotation, IslandPreview, FaceRotationDrag, bpy.types.Operator):
     adaptive = True
     bl_idname = "mesh.ngon_rotate_topology"
     bl_label = "Rotate Face with Topology Changes"
     bl_description = "Tilt a face and rebuild corner intersections as the supporting planes change"
 
-    def apply_edit(self, bm):
+    def apply_single(self, bm):
         face, = selected(bm, 1)
         if not self.angle:
             return
@@ -139,21 +233,41 @@ class FaceRotateTopology(IslandPreview, FaceRotationDrag, bpy.types.Operator):
         return self.result
 
     def begin_drag(self, context):
-        self.session = RotationSession(self.bm, self.face)
+        if not self.group:
+            self.session = RotationSession(self.bm, self.face)
         RotationDrag.begin_drag(self, context)
 
     def generate_preview(self):
         return self.session.generate(self.target(self.face))
 
 
-class AdaptiveTranslationDrag(SlideSnap, IslandPreview, TranslationDrag):
-    hint = "Move left/right   Ctrl: snap to vertex   "
+class AdaptiveTranslationDrag(FaceSlide, SlideSnap, IslandPreview, TranslationDrag):
+    adaptive = True
+    hint = "Move left/right   Alt: adjacent edge or face   Ctrl: snap to vertex   "
 
-    def apply_edit(self, bm):
+    shelves: bpy.props.BoolProperty(name="Continue with Shelves", default=True, options={'SKIP_SAVE'})
+
+    def readout(self):
+        text = super().readout()
+        if getattr(self.session, 'used_shelf', False) and self.distance:
+            return text + "   Shelf   S: compare without shelf"
+        if not getattr(self, 'shelves', True):
+            return text + "   S: enable shelves"
+        return text
+
+    def handle_motion(self, event):
+        if event.type == 'S' and gesture.pressed(event):
+            self.shelves = not getattr(self, 'shelves', True)
+            self.showing_limit = None
+            self.set_amount(self.pixels)
+            return True
+        return super().handle_motion(event)
+
+    def apply_normal(self, bm):
         face, = selected(bm, 1)
         if self.distance:
             session = RotationSession(bm, face)
-            session.commit(session.translate, self.distance)
+            session.commit(session.translate, self.distance, getattr(self, 'shelves', True))
 
     def begin_drag(self, context):
         self.session = RotationSession(self.bm, self.face)
@@ -205,7 +319,7 @@ class AdaptiveTranslationDrag(SlideSnap, IslandPreview, TranslationDrag):
         super().resolve_amount()
 
     def generate_preview(self):
-        return self.session.translate(self.distance)
+        return self.session.translate(self.distance, getattr(self, 'shelves', True))
 
 
 class FaceTranslateTopology(AdaptiveTranslationDrag, bpy.types.Operator):

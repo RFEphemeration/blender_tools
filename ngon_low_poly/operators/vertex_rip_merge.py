@@ -34,6 +34,60 @@ def rip(mesh, i, j, distance):
     slide(mesh, face, vertex, distance)
 
 
+class VertexMerge(MeshEdit, bpy.types.Operator):
+    bl_idname = 'mesh.ngon_merge_vertices'
+    bl_label = "Merge Vertices"
+    destination: bpy.props.EnumProperty(name="Merge", items=[
+        ('LAST', "At Last", "Keep the active vertex"),
+        ('CENTER', "At Center", "Use the average of the selected positions")])
+
+    def invoke(self, context, event):
+        def draw(menu, context):
+            menu.layout.operator_context = 'EXEC_DEFAULT'
+            for key, label in [('LAST', "At Last"), ('CENTER', "At Center")]:
+                menu.layout.operator("mesh.ngon_merge_vertices", text=label).destination = key
+        context.window_manager.popup_menu(draw, title="Merge")
+        return {'CANCELLED'}
+
+    def apply_edit(self, bm):
+        from mathutils import Vector
+        from ..geometry.constraints import warped
+        from ..geometry.panels import split_bent_panels, tessellate
+        from ..geometry.relax import relax_planes
+        selected = [v for v in bm.verts if v.select]
+        last = bm.select_history.active
+        if len(selected) < 2:
+            raise ValueError("Select at least two vertices")
+        if self.destination == 'LAST' and last not in selected:
+            raise ValueError("Select the destination vertex last, or use At Center")
+        dest = last if last in selected else selected[0]
+        point = (dest.co.copy() if self.destination == 'LAST' else
+                 sum((v.co for v in selected), Vector()) / len(selected))
+        indices = [v.index for v in selected if v != dest]
+        target = dest.index
+
+        def edit(mesh, split=False):
+            v = mesh.verts[target]
+            weld_selection(mesh, {mesh.verts[i]: v for i in indices})
+            v.co = point
+            mesh.normal_update()
+            bent = [f for f in v.link_faces if warped(f)]
+            if not bent:
+                return
+            if split:
+                original = {w: w.co.copy() for f in bent for w in f.verts}
+                split_bent_panels(mesh, tessellate(mesh, bent), {v}, original)
+            else:
+                relax_planes(mesh, [f.index for f in bent], True, pinned={v})
+
+        try:
+            commit(bm, edit)
+        except ValueError:
+            if not bpy.context.window_manager.ngon_adaptive:
+                raise
+            commit(bm, lambda m: edit(m, True))
+
+
 class VertexRipMerge(MeshEdit, bpy.types.Operator):
     bl_idname = "mesh.vertex_rip_merge_keep_normals"
     bl_label = "Rip or Merge Corner"
@@ -41,6 +95,7 @@ class VertexRipMerge(MeshEdit, bpy.types.Operator):
     mode: bpy.props.EnumProperty(name="Operation", items=[
         ('RIP', "Rip", ""), ('MERGE', "Merge to Active Vertex", "")])
     distance: bpy.props.FloatProperty(name="Normal Offset", default=0.1, subtype='DISTANCE')
+    corner_index: bpy.props.IntProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
 
     @property
     def static_preview(self):
@@ -51,8 +106,9 @@ class VertexRipMerge(MeshEdit, bpy.types.Operator):
             merge_pair(bm)
             self.mode = 'MERGE'
         else:
-            i, j = corner(bm)
+            i, j = corner(bm, self.corner_index)
             rip_edges(bm.faces[i], bm.verts[j])
+            self.corner_index = j
             self.mode = 'RIP'
 
     def draw(self, context):
@@ -63,7 +119,7 @@ class VertexRipMerge(MeshEdit, bpy.types.Operator):
 
     def apply_edit(self, bm):
         if self.mode == 'RIP':
-            i, j = corner(bm)
+            i, j = corner(bm, self.corner_index)
             commit(bm, lambda m: rip(m, i, j, self.distance))
         else:
             i, j = merge_pair(bm)

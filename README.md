@@ -30,9 +30,10 @@ fail the add-on's planarity check. Hidden faces and faces without a valid
 normal are excluded. The counts use the base mesh before modifiers.
 
 Press N in the viewport and choose **Planar Modeling**. With this tab
-visible, G moves a selected face, edge or vertex. R rotates
-a face or edge. **Allow Topology Changes** chooses the adaptive G/R
-variants for faces, edges and vertices. M merges a connected face selection or adjacent vertices,
+visible, G moves selected faces, edges or a vertex. R rotates
+selected faces or one edge. **Allow Topology Changes** chooses the adaptive G/R
+variants for faces, edges and vertices. M merges a connected face selection or offers **At Last** and **At Center** for vertices.
+F connects two nonadjacent corners of a planar face. Outside diagonals are rejected.
 V rips a vertex, Ctrl+X dissolves a vertex or edge and Ctrl+B cuts a
 corner or edge (Ctrl+Shift+B also works). Unsupported selections pass
 through to Blender. Hide the sidebar or switch tabs to get normal key
@@ -42,27 +43,50 @@ After Cut and Slide, Merge, or Dissolve, G and R act on the new face
 even in Edge Select mode.
 Selecting its perimeter manually restores edge movement.
 
+### Moving and rotating faces
+
+In Face Select mode, **G** moves a single face along its normal. With
+multiple faces selected, it moves them together along the active face's
+normal. Press G first, then hold **Alt** over a neighboring face to slide
+the selection parallel to it. Within eight pixels of a boundary edge or
+an edge leaving the selection, Alt picks the edge direction instead.
+Release Alt to resume normal movement. Confirm while holding Alt to keep
+the slide. F9 exposes a signed distance for an edge or U/V for a plane.
+
+**R** rotates multiple faces as a rigid group. Dynamic tilt uses the transform orientation. Choose Normal for the active face. X, Y and Z lock the axis. **Individual Origins**
+uses one center per disconnected selection, keeping shared corners together.
+For group transforms and Alt slides, the preview moves the selected vertices.
+Confirmation fits neighboring polygons and can split them when topology
+changes are enabled. A blocked confirmation leaves the drag adjustable.
+
+### Moving edges and vertices
+
 In Edge or Vertex Select mode, tap G to cycle through the three modes.
 A fourth G returns to push/pull without ending the drag. Each mode starts
 at the current mouse position. Each switch discards the previous preview and starts from the original mesh.
 
 | Keys | Edge and vertex movement |
 | --- | --- |
-| G | With **Allow Topology Changes**, push/pull follows the mouse and can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl near a connected vertex during an unlocked vertex drag to weld on confirmation. |
+| G | With **Allow Topology Changes**, push/pull follows the mouse and can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl during an unlocked vertex drag to snap to a visible vertex or edge of the island. Endpoints take priority. A distant weld can collapse the connecting strip. |
 | GG | Point toward an incident edge to slide a vertex. Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Hold Ctrl near the endpoint with topology changes enabled to weld on confirmation. |
 | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
 
-For **a vertex or an edge**, press G and then hold **Alt** to move in the plane
-of the incident face under the pointer. To switch planes, release Alt,
+For **a vertex or an edge**, press G and then hold **Alt** to move parallel
+to the face under the pointer. Any visible face on the selected island can supply
+the direction, including a face that touches only one end of the edge or
+a separate piece of a split panel. To switch planes, release Alt,
 point at another face and press Alt again. Picking uses the original
 face boundaries. If the pointer misses, the active incident face takes
 priority when visible, followed by the most face-on plane.
-The plane extends beyond the polygon boundary. Edge chains can use
-a face shared by the selection. Release Alt to restore the previous
-constraint.
+While Alt is held, **cyan** marks a direct pick and **amber** marks a
+fallback. The overlay outlines the original face, even if it becomes
+occluded or split. The viewport header also shows the source face index.
+The plane extends beyond the polygon boundary. Release Alt to restore
+the previous constraint.
 
 In **Adjust Last Operation** (F9), **Face Plane (Alt)** lists the original
-incident faces and **Off**. Switching faces reuses the same **Offset U**
+incident faces, any additional faces picked during the drag, and **Off**.
+Switching faces reuses the same **Offset U**
 and **Offset V** distances in the new plane. U follows the projection of
 local X onto the face (local Y when X is almost perpendicular to it).
 V is the face normal crossed with U. These are local distances, independent
@@ -88,6 +112,13 @@ direction, drag first or choose X, Y or Z. Minus toggles the sign.
 Backspace edits the value and clearing it restores mouse control.
 Typing overrides snapping. If the requested value exceeds travel,
 edit it or cancel. Enter cannot accept a shorter move by mistake.
+
+When a supported slide reaches a limit on a closed, planar, nonconvex
+island, the adaptive move can continue from the last valid rim. If the
+header shows **Shelf**, press **S** during the drag to compare the
+alternative and **S** again to switch back. A second move can retract a
+straight shelf with equal-height quad sides. A cut that removes a face
+can lose the information needed to restore it.
 
 Hold Ctrl during adaptive face translation or a planar cut to snap the
 moving plane to a nearby vertex contact. The header shows a successful snap.
@@ -126,7 +157,7 @@ Expand **Blender Tools** at the bottom for Blender's native **Make Faces
 Planar**, **Limited Dissolve**, and **Decimate Geometry**. These act on the
 selection using Blender's own settings. Use F9 to adjust the result. The
 add-on's **Make Planar** above offers neighbor-plane constraints, and its
-**Simplify** considers global normal directions across the whole mesh.
+**Simplify** counts normal directions across the selected islands.
 
 Try the tools on a duplicate first. On a default cube, select only the top
 face and run **Translate Face Along Normal**. Move the mouse right until
@@ -139,13 +170,23 @@ vertical. Distances, axes and pivot coordinates are in object space.
 Merge Faces, Transfer Face Normal, Dissolve and Make Planar apply immediately.
 Adjust settings in the bottom-left **Adjust Last Operation** panel or press
 **F9**. Adjustments replace the result in a single undo step. Ctrl-click a
-tool button to choose settings before applying. Simplify keeps its live
-preview dialog. Choose **Inspect** to orbit with MMB, pan with Shift+MMB
-and zoom with the wheel. Enter or left-click accepts the preview.
+tool button to choose settings before applying. Simplify opens in the viewport.
+Orbit with MMB, pan with Shift+MMB and zoom with the wheel. Press Tab to
+adjust settings, then choose **Compute Preview**. Dragging sliders runs no
+mesh calculations. Enter or left-click accepts the preview.
+Simplify operates on entire selected islands. Deselect everything to include
+all visible islands. Hidden disconnected islands are left alone.
 Esc or right-click restores the original mesh.
 Corner Slide and Rip accept typed local offsets, horizontal motion, Shift for fine control and
-Enter or left-click to accept. Rip/Merge uses the selection. One corner starts a rip.
-Two adjacent vertices preview a weld to the last selected vertex.
+Enter or left-click to accept. Two adjacent vertices preview a weld to
+the last selected vertex.
+
+For **Rip**, select a face, hover over one of its corners and press **V**
+with the Planar Modeling sidebar open. When several faces are selected,
+the last face you selected is active. V uses its nearest corner unless a
+vertex on that face is already the active element. For the sidebar button,
+select the face, press **1** for vertex mode and click the corner without
+Shift. Rip needs a closed corner with at least four incident edges.
 
 F9 shows the settings for the current grab mode. A positive Slide Factor
 moves toward the chosen neighbor. For an edge, negative values choose
@@ -154,10 +195,20 @@ by direction. For vertex push/pull, clear the local offset to adjust
 **Normal Distance** instead.
 
 - Translate by moving horizontally. Right increases the offset.
-- Rotation starts in dynamic mode. Keep the face center visible. The cursor
-  starts there and the face normal tilts toward the cursor as you move.
-  Moving farther increases the angle (45° at 220 pixels). Returning to the
-  center restores the original plane during an unmodified drag. Shift
+- Face and edge rotation use Blender's **Transform Pivot Point** at the
+  start of the gesture. With left-click selection, use Shift+right-click
+  to place the 3D cursor. To rotate about a particular corner, select the
+  vertex alone, press Shift+S and choose **Cursor to Selected**. Select
+  the face, set the pivot to **3D Cursor** using the period key menu,
+  then press R. **Active Element** uses the last active vertex, edge
+  midpoint or face center. **Bounding Box Center** uses the local bounds.
+  **Median Point** and **Individual Origins** use the center of the single
+  face or edge. F9 retains the captured pivot in object coordinates.
+- Rotation starts in dynamic mode. The pointer starts at the pivot
+  (the selection center if the pivot is offscreen). The mouse angle chooses the direction around the orientation's Z axis.
+  Distance controls pitch (45° at 220 pixels and 180° at 880 pixels).
+  The solver may reach a geometric limit before the requested angle. Returning to the
+  starting position restores the original plane during an unmodified drag. Shift
   changes the effective cursor position for precision work. No button
   needs to stay down.
 - Press X, Y or Z to rotate around a local axis using horizontal motion.
@@ -172,10 +223,10 @@ by direction. For vertex push/pull, clear the local offset to adjust
 
 | Tool | Selection and settings |
 | --- | --- |
-| Translate Face Along Normal | Select one face. Positive distance follows the face normal. |
-| Translate Face with Topology Changes | Slide one face along its normal through supported vertex splits and edge collapses. |
-| Rotate Face Plane | Select one face. Set an axis and angle. Use the face center or supply a pivot. |
-| Rotate Face with Topology Changes | Select one face. Use the same rotation controls to split corners and cross supported edge and face collapses. |
+| Translate Face Along Normal | Move one face or a group along the active normal. Alt constrains movement to a nearby face or edge. |
+| Translate Face with Topology Changes | Slide a single face through supported splits and collapses, or move a group with local panel repair. |
+| Rotate Face Plane | Rotate a face or group with the current pivot and an axis or dynamic tilt. |
+| Rotate Face with Topology Changes | Rotate one face through supported topology changes or rotate a group and repair neighboring panels. |
 | Merge Faces Onto Plane | Select two or more edge-connected faces with one outer boundary. M replaces them with one planar polygon. |
 | Transfer Face Normal | Select two or more faces. Choose Active Face or Average to align their normals while keeping the faces separate. |
 | Dissolve Vertex to Plane | Select one interior vertex to replace its fan with one planar polygon. Average uses the mean incident normal through the boundary center. |
@@ -186,7 +237,7 @@ by direction. For vertex push/pull, clear the local offset to adjust
 | Move Edge with Topology Changes / Rotate Edge with Topology Changes | Rebuild surrounding corners as the crease moves. |
 | Slide Corner Along Neighbor Planes | Select the face to change, switch to vertex mode and select just one corner. Moving it triangulates the active polygon if needed. |
 | Rip or Merge Corner | For Rip, use the same selection at a closed corner with four or more edges. For Merge, select two adjacent vertices, destination last. The weld permits one incident plane to change. |
-| Simplify Vertices and Normals | Operates on the entire mesh regardless of selection. Set both targets, angular tolerance, shape weight and edit limit. Start with a few steps. |
+| Simplify Vertices and Normals | Operates on selected connected islands, or all visible islands if nothing is selected. Set both targets, angular tolerance, shape weight and edit limit. Start with a few steps. |
 
 The original unfinished scripts are preserved in [prototypes](prototypes/)
 for reference and excluded from the add-on.
@@ -202,7 +253,7 @@ vertex slides along that line to meet the edited face's new plane.
 | --- | --- |
 | Translate face | Offset the face along its normal. Slide all its vertices together along their respective incident edge lines. |
 | Rotate face | Rotate the face plane about a pivot and axis. Slide each corner along its edge line until it meets the rotated plane. |
-| Merge faces | Bring two adjacent faces onto a common plane and dissolve their shared boundary. Use the active face's normal or the average of both normals. |
+| Merge faces | Bring two adjacent faces onto a common plane and dissolve their shared boundary. Use the active face's normal or the area-weighted average of both normals. |
 
 For example, moving the top of a tapered box upward should extend the sloping
 side edges and change the size of the top face. The side faces keep their
@@ -216,6 +267,7 @@ of the boundary vertices. A single polygon cannot represent holes,
 disconnected regions or a pinched boundary.
 
 Dissolving a shared edge uses the same fit as merging its two faces.
+In Average mode, Merge and Dissolve weight each original face normal by its area.
 Merge and dissolve try to preserve all neighboring planes first. If those
 constraints conflict, adjacent triangles can tilt. Enable **Lock Neighbor
 Normals** to cancel instead. Active mode needs an incident active face.
@@ -227,7 +279,7 @@ The merged face and previously planar neighbors must remain planar.
 
 **Transfer Face Normal** changes the mesh geometry. **Active Face** keeps
 the last selected face fixed. **Average** rotates every selected face,
-including the active one, toward the equally weighted mean of the original
+including the active one, toward the area-weighted mean of the original
 normals. Opposing normals that cancel have no average direction.
 An isolated target rotates about its center. Connected faces hinge
 along shared edges and must end up on a common plane. The operator first
@@ -292,8 +344,12 @@ obstruction or an explicit custom pivot
 can still stop the tilt. The topology-changing version first tries to
 resolve a collapse by rebuilding the face.
 
-Concave and open islands use a local solver. At a mixed corner, the solver
-can split the cyclic fan of faces into groups of three intersecting planes.
+Concave and open islands use a local solver. Adaptive face moves and tilts
+prefer trimming or extending neighboring faces on their original planes.
+At a crowded corner the solver can add several vertices, keeping part of
+the original corner intact. It can also split first and continue the edit
+from the new edges. If those solutions fail, the solver may still fit
+nearby panels or split them to keep the gesture moving.
 It cannot handle every saddle corner or continue through arbitrary face
 collapses. Unsupported drags clamp where possible. Neither solver checks
 for collisions between distant faces.
@@ -360,9 +416,9 @@ angle. Push/pull can also start from a flat seam.
 In Edit Mode open **N → Planar Modeling → Sculpt Brushes**. Both brushes
 paint on the active object's surface regardless of selection. Drag with
 the left mouse button to paint. Blue marks the affected faces. Release
-to rebuild the preview. Add more strokes or Shift-drag to erase. All
-strokes in one session share the same original mesh, so painting the
-same spot twice does not progressively degrade it.
+to apply the stroke as one undo step. Right-click during a stroke to
+discard it. Continue painting on the last committed result. Orbit, pan
+and zoom using the usual viewport controls.
 
 - **Simplify** reduces local geometry. The three sliders specify fractions
   of the starting vertex, face and distinct normal counts inside the patch.
@@ -371,19 +427,17 @@ same spot twice does not progressively degrade it.
   along their normals using seeded noise, then simplifies and merges nearby
   planes. If the patch has no free vertices, the brush adds interior
   points. Ratios refer to the randomized triangles before reduction.
-  Try painting one side of a cube and pressing N to compare variations.
+  Press N to change the seed for the next stroke.
 
 | Input | Action |
 | --- | --- |
-| F, then wheel | Resize the brush in pixels (default wheel action) |
-| 1, 2 or 3, then wheel | Adjust vertex, face or direction ratio |
-| 4, then wheel | Adjust the maximum angle between faces considered for merging |
-| 5, then wheel or Ctrl+wheel | Adjust Facets noise as a fraction of local edge length |
+| F, then Alt+wheel | Resize the brush in pixels |
+| 1, 2 or 3, then Alt+wheel | Adjust vertex, face or direction ratio |
+| 4, then Alt+wheel | Adjust the maximum merge angle |
+| 5, then Alt+wheel | Adjust Facets noise relative to local edge length |
 | N / Shift+N or right / left arrow | Next / previous Facets seed |
-| Tab | Compare the original and the preview |
-| Ctrl+Z | Remove the last painted stroke, up to 16 strokes |
-| Enter | Apply the preview as one undoable edit, even when viewing the original |
-| Esc or right-click | Discard all strokes |
+| Ctrl+Z | Exit the brush and undo the last stroke |
+| Esc or right-click while idle | Exit the brush |
 
 The header shows local vertices, faces and directions as V, F and N.
 The brush follows connected faces near the hit point and stops at seams,
@@ -391,7 +445,7 @@ sharp edges and material boundaries. The unpainted rim stays fixed.
 Noise falls off toward the cursor radius. Merging is restricted by angle
 and planarity, so the requested ratios may not all be achievable. The
 brush does not check for collisions with distant geometry. Reduce noise
-or erase part of the stroke if validation rejects a preview.
+or paint a smaller patch if validation rejects a stroke.
 
 ## Simplifying a mesh
 
@@ -402,7 +456,7 @@ adjust perimeter positions to fit the averaged plane. It does not target
 a vertex count. Use F9 to adjust the angle or enable **Selected Faces
 Only**. Ctrl-click to choose those settings before applying.
 
-The simplifier has three targets for the whole mesh.
+The simplifier has three targets for the affected islands together.
 
 To halve the vertex count, choose **Ratio** for vertices and enter **0.5**.
 Use **Maximum Edits** in Count mode at **0** for an automatic budget

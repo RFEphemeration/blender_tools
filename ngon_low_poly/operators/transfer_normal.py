@@ -6,7 +6,7 @@ import bpy
 from mathutils import Quaternion, Vector
 
 from .common import ImmediateEdit
-from ..geometry.constraints import plane, warped
+from ..geometry.constraints import average_normal, plane, warped
 from ..geometry.intersections import closest_intersection
 from ..geometry.planes import Plane
 from ..geometry.topology import commit
@@ -75,7 +75,7 @@ class TransferNormal(ImmediateEdit, bpy.types.Operator):
 
     mode: bpy.props.EnumProperty(name="Normal", items=[
         ('ACTIVE', "Active Face", "Keep the active face fixed and align the others to it"),
-        ('AVERAGE', "Average", "Rotate every selected face to the equally weighted mean direction")],
+        ('AVERAGE', "Average", "Rotate every selected face to the area-weighted mean direction")],
         default='ACTIVE')
     strict: bpy.props.BoolProperty(name="Lock Neighbor Normals", default=False)
 
@@ -94,10 +94,7 @@ class TransferNormal(ImmediateEdit, bpy.types.Operator):
         if len(indices) + int(active is not None) < 2:
             raise ValueError("Select at least two faces")
         if active is None:
-            normal = sum((bm.faces[i].normal for i in indices), Vector())
-            if normal.length < 1e-6 * len(indices):
-                raise ValueError("Selected normals cancel out. Choose Active Face")
-            normal.normalize()
+            normal = average_normal(bm.faces[i] for i in indices)
         else:
             normal = active.normal.copy()
         source = active.index if active is not None else None

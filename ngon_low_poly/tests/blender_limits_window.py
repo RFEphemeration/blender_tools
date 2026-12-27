@@ -538,10 +538,6 @@ def scenario():
             assert bpy.ops.mesh.ngon_simplify('INVOKE_DEFAULT', True, vertices=38) == {'RUNNING_MODAL'}
         yield
         assert len(mesh().verts) == 38
-        send('RET')
-        yield
-        send('RET', value='RELEASE')
-        yield
         view = area.spaces.active.region_3d
         start = view.view_rotation.copy()
         send('MIDDLEMOUSE')
@@ -559,6 +555,231 @@ def scenario():
         bpy.ops.ed.undo()
     yield
     assert len(mesh().verts) == 42
+    from ngon_low_poly.operators import edge_grab
+    drawn = []
+    original_draw = edge_grab.draw_plane
+
+    def record_plane(target, outline, triangles, color):
+        original_draw(target, outline, triangles, color)
+        if target == bpy.context.region:
+            drawn.append((outline, color))
+
+    edge_grab.draw_plane = record_plane
+    with override():
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add(rotation=(0, 0, .35))
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='VERT')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bm = mesh()
+        top = max(bm.faces, key=lambda f: f.normal.z)
+        bm.faces.active = top
+        max(top.verts, key=lambda v: v.co.x + v.co.y).select_set(True)
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        view.view_rotation = Quaternion()
+        view.view_location = Vector()
+        view.view_perspective = 'ORTHO'
+        view.view_distance = 10
+    yield
+    send('MOUSEMOVE')
+    yield
+    with override():
+        assert bpy.ops.mesh.ngon_move_vertex_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+    yield
+    send('LEFT_ALT')
+    yield
+    outline, color = drawn[-1]
+    assert color[2] > color[0] and all(abs(p.z-1) < 1e-5 for p in outline)
+    send('LEFT_ALT', value='RELEASE')
+    yield
+    drawn.clear()
+    send('MOUSEMOVE', region.width//3)
+    yield
+    assert not drawn
+    send('LEFT_ALT', region.width//3)
+    yield
+    assert drawn[-1][1][0] > drawn[-1][1][2]
+    send('ESC')
+    yield
+    drawn.clear()
+    area.tag_redraw()
+    yield
+    assert not drawn
+    edge_grab.draw_plane = original_draw
+    print('Direct, fallback and removed plane highlights passed', flush=True)
+    send('LEFT_ALT', value='RELEASE')
+    yield
+    from bpy_extras.view3d_utils import location_3d_to_region_2d
+    with override():
+        if bpy.context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cube_add()
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='FACE')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        view = area.spaces.active.region_3d
+        view.view_rotation = Quaternion()
+        view.view_perspective = 'ORTHO'
+        view.view_location = Vector()
+        bm = mesh()
+        for face in bm.faces:
+            if face.normal.x > .9 or face.normal.y > .9:
+                face.select_set(True)
+                bm.faces.active = face
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        bpy.ops.ed.undo_push(message="Two faces")
+    yield
+    before = state()
+    def pointer(key, x, y, value='PRESS'):
+        p = location_3d_to_region_2d(region, view, Vector((x,y,1)))
+        window.event_simulate(type=key, value='NOTHING' if key=='MOUSEMOVE' else value,
+                              x=region.x+round(p.x), y=region.y+round(p.y))
+    for kind in ('rail','plane','rotate'):
+        for action in ('ESC','LEFTMOUSE'):
+            y = -1 if kind == 'rail' else 0
+            pointer('MOUSEMOVE',0,y)
+            yield
+            with override():
+                tool = bpy.ops.mesh.ngon_rotate_topology if kind == 'rotate' else bpy.ops.mesh.ngon_translate_topology
+                assert tool('INVOKE_DEFAULT',True)=={'RUNNING_MODAL'}
+            yield
+            if kind == 'rotate':
+                send('Z')
+                yield
+                send('FIVE')
+                yield
+            else:
+                pointer('LEFT_ALT',0,y)
+                yield
+                pointer('MOUSEMOVE',.1,y+.08)
+                yield
+                for v in mesh().verts:
+                    if v.select:
+                        assert abs(abs(v.co.z)-1) < 1e-5
+                        if kind == 'rail':
+                            assert abs(abs(v.co.y)-1) < .001
+                        else:
+                            assert abs(abs(v.co.y)-1) > .01
+            assert state() != before, kind
+            send(action)
+            yield
+            if kind != 'rotate':
+                send('LEFT_ALT',value='RELEASE')
+                yield
+            if action == 'ESC':
+                assert state() == before, kind
+            else:
+                assert state() != before and sum(f.select for f in mesh().faces)==2
+                after = state()
+                with override():
+                    bpy.ops.ed.undo()
+                yield
+                assert state()==before,kind
+                with override():
+                    bpy.ops.ed.redo()
+                yield
+                assert state() == after, kind
+                with override():
+                    bpy.ops.ed.undo()
+                yield
+        print('Face group',kind,'passed',flush=True)
+
+    with override():
+        if bpy.context.mode == 'EDIT_MESH':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=1, radius2=0)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='FACE')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        view = area.spaces.active.region_3d
+        view.view_rotation = Quaternion()
+        view.view_perspective = 'ORTHO'
+        view.view_location = Vector()
+        bm = mesh()
+        sides = [f for f in bm.faces if len(f.verts) == 3]
+        sides[0].select_set(True)
+        sides[1].select_set(True)
+        bm.faces.active = sides[0]
+        bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        area.spaces.active.show_region_ui = True
+        area.tag_redraw()
+    yield
+    next(r for r in area.regions if r.type == 'UI').active_panel_category = 'Planar Modeling'
+    area.tag_redraw()
+    yield
+    before = state()
+    send('MOUSEMOVE')
+    yield
+    send('V')
+    yield
+    assert any('vertex_rip_merge_keep_normals' in op.bl_idname for op in window.modal_operators)
+    send('MOUSEMOVE', 10)
+    yield
+    assert len(mesh().verts) == 6
+    send('ESC')
+    yield
+    assert state() == before
+    print("Rip from active face and cancel passed", flush=True)
+    # A vertical edge shares one endpoint with the top panel. After a
+    # diagonal split, the far triangle shares neither endpoint.
+    from mathutils import Euler
+    highlights = []
+    draw = edge_grab.draw_plane
+
+    def record_reference(target, outline, triangles, color):
+        draw(target, outline, triangles, color)
+        if target == bpy.context.region:
+            highlights.append((outline, color))
+
+    edge_grab.draw_plane = record_reference
+    for split in (False, True):
+        with override():
+            if bpy.context.mode == 'EDIT_MESH':
+                bpy.ops.object.mode_set(mode='OBJECT')
+            bpy.ops.mesh.primitive_cube_add()
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.ops.mesh.select_mode(type='EDGE')
+            bpy.ops.mesh.select_all(action='DESELECT')
+            view = area.spaces.active.region_3d
+            view.view_rotation = Euler((.42, .26, .1)).to_quaternion()
+            view.view_perspective = 'PERSP'
+            view.view_location = Vector()
+            view.view_distance = 8
+            bm = mesh()
+            top = max(bm.faces, key=lambda f: f.normal.z)
+            if split:
+                diagonal = [v for v in top.verts if v.co.x != v.co.y]
+                bmesh.utils.face_split(top, *diagonal)
+            edge = max(bm.edges, key=lambda e: sum(v.co.x+v.co.y for v in e.verts))
+            edge.select_set(True)
+            bm.normal_update()
+            bm.faces.index_update()
+            bmesh.update_edit_mesh(bpy.context.edit_object.data)
+        yield
+        for side in (-1, 1):
+            point = location_3d_to_region_2d(region, view, Vector((side*.45, side*.45, 1)))
+            x, y = region.x+round(point.x), region.y+round(point.y)
+            window.event_simulate(type='MOUSEMOVE', value='NOTHING', x=x-10, y=y)
+            yield
+            with override():
+                assert bpy.ops.mesh.ngon_move_edge_topology('INVOKE_DEFAULT', True) == {'RUNNING_MODAL'}
+            yield
+            window.event_simulate(type='MOUSEMOVE', value='NOTHING', x=x, y=y)
+            yield
+            highlights.clear()
+            window.event_simulate(type='LEFT_ALT', value='PRESS', x=x, y=y)
+            yield
+            outline, color = highlights[-1]
+            assert color[2] > color[0] and all(abs(p.z-1) < 1e-5 for p in outline)
+            assert len(outline) == (3 if split else 4)
+            if split:
+                assert sum(p.x for p in outline)*side > 0
+            window.event_simulate(type='ESC', value='PRESS', x=x, y=y)
+            yield
+            window.event_simulate(type='LEFT_ALT', value='RELEASE', x=x, y=y)
+            yield
+    edge_grab.draw_plane = draw
+    print('Full panel and both split references passed', flush=True)
     print('Window limits test passed', flush=True)
 
 

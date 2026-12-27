@@ -15,7 +15,7 @@ class LocalPatch:
         self.warped = warped
         self.triangles = None
 
-    def propose(self, moves, collapse=None):
+    def propose(self, moves, collapse=None, *, fitted_cap=None):
         """Split only panels that would otherwise warp at a moved endpoint."""
         collapse = collapse or {}
         moving = set(moves).union(collapse)
@@ -40,6 +40,12 @@ class LocalPatch:
         incident = {layout.face_ids[f] for v in moving for f in v.link_faces}
         for i in sorted(incident):
             face = layout.faces[i]
+            if i == 0 and fitted_cap is not None and not collapse:
+                # A planar cap can change concavity across an internal
+                # tessellation diagonal. Validate its actual boundary and
+                # requested normal instead of freezing the old triangles.
+                overrides[i] = fitted_cap
+                continue
             ring = list(face.verts)
             co = {v: points[ids[v]] if v in moving else v.co for v in ring}
             if len(ring) > 3:

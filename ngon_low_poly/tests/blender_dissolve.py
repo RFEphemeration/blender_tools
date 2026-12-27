@@ -12,7 +12,7 @@ ops = bpy.ops.mesh
 for kind in ('VERT', 'EDGE'):
     for mode in ('AVERAGE', 'ACTIVE'):
         data = bpy.data.meshes.new("Fold")
-        coords = [(-1,-1,0),(1,-1,0),(1,1,.1),(-1,1,0)]
+        coords = [(-1,-1,0),(1,-1,0),(1,1,.1),(-2,1,0)]
         faces = [(0,1,2),(2,3,0)]
         if kind == 'VERT':
             coords.append((0,0,.25))
@@ -30,6 +30,10 @@ for kind in ('VERT', 'EDGE'):
         index_mesh(bm)
         bm.faces.active = bm.faces[0]
         normal = bm.faces.active.normal.copy()
+        if mode == 'AVERAGE':
+            # Interior edges cancel in the area vector of the entire fan.
+            a, b, c, d = (v.co for v in bm.verts[:4])
+            normal = (c-a).cross(d-b).normalized()
         if kind == 'EDGE':
             bm.edges.get([bm.verts[0],bm.verts[2]]).select_set(True)
             result = ops.ngon_dissolve_edge(mode=mode)
@@ -40,8 +44,7 @@ for kind in ('VERT', 'EDGE'):
         index_mesh(bm)
         validate(bm,{})
         assert len(bm.faces) == 1 and len(bm.verts) == 4 and bm.faces.active.select
-        if mode == 'ACTIVE':
-            assert (normal - bm.faces.active.normal).length < 1e-5
+        assert (normal - bm.faces.active.normal).length < 1e-5
         bpy.ops.object.mode_set(mode='OBJECT')
 addon.unregister()
 print('Dissolve tests passed')

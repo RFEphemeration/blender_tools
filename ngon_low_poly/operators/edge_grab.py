@@ -5,6 +5,7 @@ import bmesh
 from .projection import DragView, cursor_offset
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.geometry import normal, tessellate_polygon
 from . import gesture
 from .common import check_mesh, refresh_coordinates
 from ..geometry.constraints import warped
@@ -31,18 +32,130 @@ def plane_axes(normal):
     return v.cross(normal).normalized(), v
 
 
-class EdgeGrab:
+def draw_plane(region, outline, triangles, color):
+    """Draw the original constraint even if a preview has hidden its source."""
+    if bpy.context.region != region:
+        return
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    blend, depth = gpu.state.blend_get(), gpu.state.depth_test_get()
+    try:
+        gpu.state.blend_set('ALPHA')
+        gpu.state.depth_test_set('NONE')
+        shader.bind()
+        if triangles:
+            shader.uniform_float("color", (*color, .28))
+            batch_for_shader(shader, 'TRIS', {"pos": outline}, indices=triangles).draw(shader)
+        shader.uniform_float("color", (*color, 1.))
+        batch_for_shader(shader, 'LINE_STRIP', {"pos": outline + outline[:1]}).draw(shader)
+    finally:
+        gpu.state.depth_test_set(depth)
+        gpu.state.blend_set(blend)
+
+
+class PlanePicker:
+    plane_ids: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    plane_face: bpy.props.EnumProperty(name="Face Plane (Alt)", items=plane_options,
+                                       options={'SKIP_SAVE'})
+    plane_u: bpy.props.FloatProperty(name="Offset U", subtype='DISTANCE', options={'SKIP_SAVE'})
+    plane_v: bpy.props.FloatProperty(name="Offset V", subtype='DISTANCE', options={'SKIP_SAVE'})
+
+    def capture_planes(self, context, common, center):
+        # Favor the active panel, otherwise start with the most
+        # face-on incident plane. Freeze normals before any previews.
+        view = DragView(context) if getattr(context, 'region_data', None) or hasattr(context.area, 'regions') else None
+        depth = view.matrix.inverted_safe().col[2] if view else Vector((0,0,1,0))
+        ray = (depth.xyz - center * depth.w).normalized()
+        def priority(f):
+            facing = abs(f.normal.dot(ray))
+            return (facing < .001, f != self.bm.faces.active, -facing, f.index)
+        faces = sorted((f for f in common if not f.hide), key=priority)
+        self.plane_ids = ' '.join(str(f.index) for f in faces)
+        self.plane_face = 'NONE'
+        self.alt = False
+        self.planes = [(f.index, f.normal.copy()) for f in faces]
+        self.plane_rings = [[v.co.copy() for v in f.verts] for f in faces]
+        # Exclude unrelated surfaces before casting so a foreground island
+        # cannot mask a valid hit. Freeze visibility before preview hides it.
+        sources = set(faces)
+        sources.update(f for f in self.bm.faces if f.select and not f.hide)
+        pending = list(sources)
+        while pending:
+            for edge in pending.pop().edges:
+                if edge.hide:
+                    continue
+                for neighbor in edge.link_faces:
+                    if not neighbor.hide and neighbor not in sources:
+                        sources.add(neighbor)
+                        pending.append(neighbor)
+        self.plane_sources = sorted(sources, key=lambda f: f.index)
+        ids = {}
+        polygons = [[ids.setdefault(v, len(ids)) for v in f.verts] for f in self.plane_sources]
+        self.plane_tree = BVHTree.FromPolygons([v.co for v in ids], polygons)
+
+    def reference_plane(self, hit):
+        if hit is None:
+            return 0
+        # The filtered BVH returns a polygon slot, not a BMesh face index.
+        face = self.plane_sources[hit]
+        hit = face.index
+        for i, (index, _) in enumerate(self.planes):
+            if index == hit:
+                return i
+        # Only add the chosen reference to F9, not every face in the mesh.
+        # Coordinate-only previews can already have moved a shared corner.
+        original = self.coords if getattr(self, 'patch', False) else getattr(self, 'original', {})
+        ring = [original[v].copy() if v in original else v.co.copy() for v in face.verts]
+        self.plane_rings.append(ring)
+        self.planes.append((hit, normal(ring)))
+        self.plane_ids += f" {hit}"
+        return len(self.planes) - 1
+
+    def pick_plane(self, context, event):
+        self.clear_highlight()
+        self.alt = event.value == 'PRESS'
+        if self.alt:
+            mouse = Vector((event.mouse_x, event.mouse_y))
+            view = DragView(context)
+            hit = view.pick_plane(self.plane_tree, mouse)
+            self.plane_fallback = hit is None
+            self.plane_index = self.reference_plane(hit)
+            self.plane_face = f"F{self.planes[self.plane_index][0]}"
+            self.highlight_ring(view, self.plane_rings[self.plane_index], self.plane_fallback)
+        else:
+            self.plane_face = 'NONE'
+
+    def highlight_ring(self, view, ring, fallback=False):
+        if not bpy.app.background:
+            color = (1., .48, .04) if fallback else (.02, .82, 1.)
+            triangles = tessellate_polygon([ring]) if len(ring) >= 3 else []
+            args = (view.region, [view.world @ p for p in ring], triangles, color)
+            self.highlight = bpy.types.SpaceView3D.draw_handler_add(draw_plane, args, 'WINDOW', 'POST_VIEW')
+            view.region.tag_redraw()
+
+    def clear_highlight(self):
+        if getattr(self, 'highlight', None) is not None:
+            bpy.types.SpaceView3D.draw_handler_remove(self.highlight, 'WINDOW')
+            self.highlight = None
+
+    def plane_label(self):
+        suffix = " (fallback)" if self.plane_fallback else ""
+        return f"Face {self.planes[self.plane_index][0]}{suffix}"
+
+    def store_plane_offset(self, offset):
+        u, v = plane_axes(self.planes[self.plane_index][1])
+        self.plane_u, self.plane_v = u.dot(offset), v.dot(offset)
+        return u*self.plane_u + v*self.plane_v
+
+
+class EdgeGrab(PlanePicker):
     vertex = False
     grab_mode: bpy.props.EnumProperty(name="Grab Mode", options={'SKIP_SAVE'}, items=[
         ('PUSH', "Push/Pull", ""), ('SLIDE', "Slide", ""), ('FREE', "Free", "")])
     offset: bpy.props.FloatVectorProperty(name="Free Offset", subtype='TRANSLATION', options={'SKIP_SAVE'})
     factor: bpy.props.FloatProperty(name="Slide Factor", min=-1, max=1, options={'SKIP_SAVE'})
 
-    plane_ids: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
-    plane_face: bpy.props.EnumProperty(name="Face Plane (Alt)", items=plane_options,
-                                       options={'SKIP_SAVE'})
-    plane_u: bpy.props.FloatProperty(name="Offset U", subtype='DISTANCE', options={'SKIP_SAVE'})
-    plane_v: bpy.props.FloatProperty(name="Offset V", subtype='DISTANCE', options={'SKIP_SAVE'})
     extend: bpy.props.BoolProperty(name="Extend Rails", options={'SKIP_SAVE'})
 
     def draw(self, context):
@@ -130,50 +243,15 @@ class EdgeGrab:
         self.capture_patch()
         if mode == 'PUSH':
             common = set.intersection(*(set(v.link_faces) for v in self.coords))
-            if common:
-                self.capture_planes(context, common, sum(self.coords.values(), Vector()) / len(self.coords))
+            if self.patch_faces:
+                self.capture_planes(context, common or self.patch_faces,
+                                    sum(self.coords.values(), Vector()) / len(self.coords))
         self.last_mouse = Vector((event.mouse_x, event.mouse_y))
         self.delta = Vector((0, 0))
         self.lock = 'D' if mode == 'PUSH' and not self.adaptive else None
         self.offset = (0, 0, 0)
         self.factor = self.distance = 0
         self.patch_status(context)
-
-    def capture_planes(self, context, common, center):
-        # Favor the active panel, otherwise start with the most
-        # face-on incident plane. Freeze normals before any previews.
-        view = DragView(context) if getattr(context, 'region_data', None) or hasattr(context.area, 'regions') else None
-        depth = view.matrix.inverted_safe().col[2] if view else Vector((0,0,1,0))
-        ray = (depth.xyz - center * depth.w).normalized()
-        def priority(f):
-            facing = abs(f.normal.dot(ray))
-            return (facing < .001, f != self.bm.faces.active, -facing, f.index)
-        faces = sorted(common, key=priority)
-        self.plane_ids = ' '.join(str(f.index) for f in faces)
-        self.plane_face = 'NONE'
-        self.alt = False
-        self.planes = [(f.index, f.normal.copy()) for f in faces]
-        # The moving corner follows the pointer. Pick against the original
-        # patch so it cannot drag the face boundaries along with it.
-        ids = dict.fromkeys(v for f in faces for v in f.verts)
-        ids = {v: i for i, v in enumerate(ids)}
-        self.plane_tree = BVHTree.FromPolygons(
-            [v.co for v in ids], [[ids[v] for v in f.verts] for f in faces])
-
-    def pick_plane(self, context, event):
-        self.alt = event.value == 'PRESS'
-        if self.alt:
-            mouse = Vector((event.mouse_x, event.mouse_y))
-            hit = DragView(context).pick_plane(self.plane_tree, mouse)
-            self.plane_index = hit if hit is not None else 0
-            self.plane_face = f"F{self.planes[self.plane_index][0]}"
-        else:
-            self.plane_face = 'NONE'
-
-    def store_plane_offset(self, offset):
-        u, v = plane_axes(self.planes[self.plane_index][1])
-        self.plane_u, self.plane_v = u.dot(offset), v.dot(offset)
-        return u*self.plane_u + v*self.plane_v
 
     def capture_patch(self):
         self.edges_selected = {e for e in self.bm.edges if e.select}
@@ -197,7 +275,7 @@ class EdgeGrab:
             label += "   Alt: extend"
             return label + "   G: free move"
         if getattr(self, "alt", False) and self.planes:
-            return f"Face {self.planes[self.plane_index][0]}   Release Alt to pick another face"
+            return f"{self.plane_label()}   Release Alt to pick another face"
         if self.lock == 'D':
             value = f"Normal {self.distance:+.5g}"
         elif self.lock:
@@ -208,7 +286,7 @@ class EdgeGrab:
             return f"Free move   {value}   X/Y/Z: local   G: push/pull"
         label = f"Push/pull   {value}"
         if self.vertex and self.adaptive and not self.lock:
-            label += "   Weld on confirm" if self.weld else "   Ctrl: weld"
+            label += "   Weld on confirm" if self.weld else "   Ctrl: snap vertex/edge"
         if self.planes:
             label += "   Alt: face under cursor"
         return label + "   X/Y/Z: local   D: normal   G: slide"
@@ -295,9 +373,9 @@ class EdgeGrab:
                     offset = offset.normalized() * value
             if snap and self.vertex and self.adaptive and self.grab_mode == 'PUSH' and not self.lock:
                 v, = self.coords
-                other = DragView(context).snap_neighbor(v, self.delta)
+                other = DragView(context).snap_contact(v, self.delta)
                 if other is not None:
-                    offset = other.co - center
+                    offset = other - center
                     self.weld = True
             self.distance = 0
             self.offset = offset
@@ -373,10 +451,9 @@ class EdgeGrab:
         constrained = mode == 'PUSH' and getattr(self, 'plane_face', 'NONE') != 'NONE'
         if constrained:
             index = int(self.plane_face[1:])
-            _, vertices, faces = grab_selection(bm, self.vertex)
-            face = next((f for f in faces if f.index == index and vertices.issubset(f.verts)), None)
-            if face is None:
-                raise ValueError("Choose a face containing the selection")
+            if not 0 <= index < len(bm.faces):
+                raise ValueError("The reference face is unavailable")
+            face = bm.faces[index]
             face.normal_update()
             u, v = plane_axes(face.normal)
             self.offset = u*self.plane_u + v*self.plane_v
@@ -402,6 +479,7 @@ class EdgeGrab:
                 self.report({'WARNING'}, f"{label} kept. {detail} non-planar")
 
     def cancel(self, context):
+        self.clear_highlight()
         if not getattr(self, 'patch', False):
             return super().cancel(context)
         self.reset_patch()
@@ -409,6 +487,15 @@ class EdgeGrab:
         context.area.header_text_set(None)
 
     def modal(self, context, event):
+        result = None
+        try:
+            result = self.grab_modal(context, event)
+            return result
+        finally:
+            if not result or 'RUNNING_MODAL' not in result:
+                self.clear_highlight()
+
+    def grab_modal(self, context, event):
         if event.type == 'G' and gesture.pressed(event):
             mode = {'PUSH': 'SLIDE', 'SLIDE': 'FREE', 'FREE': 'PUSH'}[self.grab_mode]
             self.cancel(context)

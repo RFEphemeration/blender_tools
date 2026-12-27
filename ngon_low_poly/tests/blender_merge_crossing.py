@@ -16,7 +16,7 @@ f = bm.faces.active
 sel = [x.index for x in bm.faces if x.select]
 assert sel == [1, 4]
 mode = 'ACTIVE' if '--active' in sys.argv else 'AVERAGE'
-normal = f.normal.copy() if mode == 'ACTIVE' else (f.normal + bm.faces[1].normal).normalized()
+normal = f.normal.copy() if mode == 'ACTIVE' else (f.normal * f.calc_area() + bm.faces[1].normal * bm.faces[1].calc_area()).normalized()
 rim = {v for i in sel for v in bm.faces[i].verts}
 bpy.context.window_manager.ngon_adaptive = '--fixed' not in sys.argv
 before = (len(bm.verts), len(bm.edges), len(bm.faces))

@@ -276,7 +276,7 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
 
     def readout(self):
         if getattr(self, 'alt', False):
-            return f"Face {self.planes[self.plane_index][0]}   Edge offset {self.distance:+.5g}"
+            return f"{self.plane_label()}   Edge offset {self.distance:+.5g}"
         mode = "parallel" if self.parallel else "hinge"
         return f"Edge offset {self.distance:+.5g} ({self.direction}, {mode})"
 

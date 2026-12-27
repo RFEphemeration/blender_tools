@@ -49,6 +49,8 @@ class Replacement:
                 verts.append(bm.verts.new(point))
             new = {}
             for idx, ids in self.loops.items():
+                if len(ids) < 3:
+                    raise ValueError("Collapsed panel")
                 f = bm.faces.new([verts[i] for i in ids])
                 self.validate_face(idx, f)
                 new[idx] = f

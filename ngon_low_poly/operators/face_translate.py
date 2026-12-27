@@ -1,4 +1,5 @@
 import bpy
+from .face_slide import FaceSlide
 from .interactive import FaceLocalFit, PlaneDrag
 from ..geometry.constraints import plane
 
@@ -24,11 +25,13 @@ class TranslationDrag(PlaneDrag):
         return plane(face).translated(self.distance)
 
 
-class FaceTranslate(FaceLocalFit, TranslationDrag, bpy.types.Operator):
+class FaceTranslate(FaceSlide, FaceLocalFit, TranslationDrag, bpy.types.Operator):
     bl_idname = "mesh.ngon_translate"
     bl_label = "Translate Face Along Normal"
 
-    def apply_edit(self, bm):
+    hint = "Move left/right   Alt: adjacent edge or face   "
+
+    def apply_normal(self, bm):
         self.bm = bm
         self.face = self.reference_face(bm)
         self.capture_geometry()

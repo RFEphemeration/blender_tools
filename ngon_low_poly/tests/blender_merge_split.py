@@ -23,7 +23,7 @@ for tri in bm.calc_loop_triangles():
         original[frozenset(loop.vert for loop in tri)] = (b-a).cross(c-a).normalized()
 mode = 'ACTIVE' if '--active' in sys.argv else 'AVERAGE'
 expected = (bm.faces.active.normal.copy() if mode == 'ACTIVE'
-            else sum((f.normal for f in selection), Vector()).normalized())
+            else sum((f.normal * f.calc_area() for f in selection), Vector()).normalized())
 assert bpy.ops.mesh.ngon_merge(mode=mode) == {'FINISHED'}
 index_mesh(bm)
 validate(bm, {})

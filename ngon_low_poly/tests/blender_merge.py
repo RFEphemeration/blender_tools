@@ -14,7 +14,7 @@ bm = bmesh.from_edit_mesh(mesh)
 index_mesh(bm)
 a, b = [f for f in bm.faces if f.select]
 active = bm.faces.active
-expected = active.normal.copy() if '--active' in sys.argv else (a.normal + b.normal).normalized()
+expected = active.normal.copy() if '--active' in sys.argv else (a.normal * a.calc_area() + b.normal * b.calc_area()).normalized()
 mode = 'ACTIVE' if '--active' in sys.argv else 'AVERAGE'
 original = [v.co.copy() for v in bm.verts]
 assert bpy.ops.mesh.ngon_merge(mode=mode, strict=True) == {'CANCELLED'}

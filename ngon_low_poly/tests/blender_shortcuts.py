@@ -52,7 +52,7 @@ bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
 for kind, seq, commands in [
         ('FACE',bm.faces,dict(MOVE='ngon_translate',ROTATE='ngon_rotate')),
         ('EDGE',bm.edges,dict(MOVE='ngon_move_edge',ROTATE='ngon_rotate_edge',DISSOLVE='ngon_dissolve_edge',
-                              CUT='ngon_slide_cut',MERGE='vertex_rip_merge_keep_normals')),
+                              CUT='ngon_slide_cut',MERGE='ngon_merge_vertices')),
         ('VERT',bm.verts,dict(MOVE='ngon_move_vertex',RIP='vertex_rip_merge_keep_normals',
                               CUT='ngon_slide_cut',DISSOLVE='ngon_dissolve_vertex'))]:
     bpy.ops.mesh.select_mode(type=kind)
@@ -76,6 +76,9 @@ bm.faces.ensure_lookup_table()
 for face in bm.faces[:3]:
     face.select_set(True)
 assert ui.command('MERGE',bm,True) == 'ngon_merge'
+assert ui.command('MOVE',bm,True) == 'ngon_translate_topology'
+assert ui.command('ROTATE',bm,False) == 'ngon_rotate'
+assert ui.command('RIP',bm,True) == 'vertex_rip_merge_keep_normals'
 bpy.ops.mesh.select_mode(type='EDGE')
 bpy.ops.mesh.select_all(action='DESELECT')
 edge = next(iter(bm.edges))

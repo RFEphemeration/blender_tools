@@ -1,5 +1,8 @@
 from math import radians
 import bpy
+import bmesh
+from ..geometry.topology import index_mesh
+from ..geometry.transfer import replace_mesh
 from .common import MeshEdit, ImmediateEdit
 from . import gesture
 from ..simplification.normal_clustering import direction_count
@@ -33,6 +36,55 @@ class CleanPlanes(ImmediateEdit, bpy.types.Operator):
         self.report({'INFO'}, f"Removed {count} internal edges")
 
 
+def selected_component(bm):
+    selected = {v for v in bm.verts if v.select}
+    if not selected:
+        selected = {v for v in bm.verts if not v.hide}
+    queue = list(selected)
+    while queue:
+        v = queue.pop()
+        if v.hide or any(f.hide for f in v.link_faces):
+            raise ValueError("Reveal hidden geometry on the selected island first")
+        for edge in v.link_edges:
+            w = edge.other_vert(v)
+            if w not in selected:
+                selected.add(w)
+                queue.append(w)
+    if not selected:
+        raise ValueError("Select a visible island")
+    return selected
+
+
+_inspections = {}
+
+
+class SimplifySettings(bpy.types.Operator):
+    bl_idname = "mesh.ngon_simplify_settings"
+    bl_label = "Simplify Settings"
+    bl_options = {'INTERNAL'}
+
+    def invoke(self, context, event):
+        self.owner = _inspections.get(context.area.as_pointer())
+        if self.owner is None:
+            return {'CANCELLED'}
+        self.saved = {p.identifier: getattr(self.owner, p.identifier)
+                      for p in self.owner.properties.bl_rna.properties
+                      if p.identifier != 'rna_type' and not p.is_hidden}
+        return context.window_manager.invoke_props_dialog(self, width=360, confirm_text="Compute Preview")
+
+    def draw(self, context):
+        self.owner.controls(self.layout)
+
+    def cancel(self, context):
+        for name, value in self.saved.items():
+            setattr(self.owner, name, value)
+
+    def execute(self, context):
+        self.owner.update_preview(context)
+        self.owner.status(context)
+        return {'FINISHED'}
+
+
 class Simplify(MeshEdit, bpy.types.Operator):
     bl_idname = "mesh.ngon_simplify"
     bl_label = "Simplify Vertices and Normals"
@@ -60,26 +112,36 @@ class Simplify(MeshEdit, bpy.types.Operator):
         description="Maximum independent edits per search round. Use 1 for exhaustive single edits")
 
     def preview_dialog(self, context):
-        return context.window_manager.invoke_props_dialog(self, width=360, confirm_text="Inspect")
+        _inspections[context.area.as_pointer()] = self
+        self.status(context)
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def status(self, context):
+        message = self.preview_error or self.summary
+        context.area.header_text_set(f"Simplify   {message}   Tab: settings   MMB: orbit   " + gesture.CONFIRM_HINT)
 
     def execute(self, context):
         if getattr(self, 'snapshot', None) is None or not self.preview_valid:
             return MeshEdit.execute(self, context)
-        context.area.header_text_set("Simplify   MMB: orbit   Wheel: zoom   " + gesture.CONFIRM_HINT)
-        context.window_manager.modal_handler_add(self)
-        return {'RUNNING_MODAL'}
+        return self.finish_preview(context, True)
 
     def modal(self, context, event):
         if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE',
                           'TRACKPADPAN', 'TRACKPADZOOM', 'MOUSEROTATE'}:
             return {'PASS_THROUGH'}
+        if event.type == 'TAB' and gesture.pressed(event):
+            bpy.ops.mesh.ngon_simplify_settings('INVOKE_DEFAULT')
+            return {'RUNNING_MODAL'}
         if event.type in gesture.CANCEL:
             return self.finish_preview(context, False)
         if event.type in gesture.CONFIRM and gesture.pressed(event):
-            return self.finish_preview(context, True)
+            if self.preview_valid:
+                return self.finish_preview(context, True)
         return {'RUNNING_MODAL'}
 
     def finish_preview(self, context, accept):
+        _inspections.pop(context.area.as_pointer(), None)
         context.area.header_text_set(None)
         return MeshEdit.finish_preview(self, context, accept)
 
@@ -97,15 +159,14 @@ class Simplify(MeshEdit, bpy.types.Operator):
                      count('faces', len(bm.faces)), self.merge_angle, self.batch_size)
 
     def draw(self, context):
-        layout = self.layout
-        goals = getattr(self, "resolved", None)
+        self.controls(self.layout)
+
+    def controls(self, layout):
         for key in ("vertices", "faces", "directions", "steps"):
             row = layout.row(align=True)
             relative = getattr(self, key + '_mode') == 'RATIO'
             row.prop(self, key + '_ratio' if relative else key)
             row.prop(self, key + '_mode', text="")
-            if relative and goals:
-                row.label(text=str(getattr(goals, key)))
         for key in ('batch_size', 'angle', 'merge_angle', 'preservation'):
             layout.prop(self, key)
         message = getattr(self, 'preview_error', '') or getattr(self, 'summary', '')
@@ -113,15 +174,40 @@ class Simplify(MeshEdit, bpy.types.Operator):
             layout.label(text=message)
 
     def check(self, context):
-        if getattr(self, 'snapshot', None) is None:
-            return True
-        if self.targets(self.snapshot) != getattr(self, 'resolved', None):
-            self.update_preview(context)
         return True
 
     def apply_edit(self, bm):
+        scope = selected_component(bm)
+        if len(scope) == len(bm.verts):
+            return self.optimize(bm)
+        index_mesh(bm)
+        part = bm.copy()
+        combined = bm.copy()
+        temp = bpy.data.meshes.new("Island preview")
+        try:
+            ids = {v.index for v in scope}
+            bmesh.ops.delete(part, geom=[v for i,v in enumerate(part.verts) if i not in ids], context='VERTS')
+            index_mesh(part)
+            if not self.optimize(part):
+                return
+            bmesh.ops.delete(combined, geom=[v for i,v in enumerate(combined.verts) if i in ids], context='VERTS')
+            index_mesh(part)
+            start = len(combined.faces)
+            part.to_mesh(temp)
+            combined.from_mesh(temp)
+            index_mesh(combined)
+            if part.faces.active is not None:
+                combined.faces.active = combined.faces[start + part.faces.active.index]
+            replace_mesh(bm, combined)
+        finally:
+            bpy.data.meshes.remove(temp)
+            combined.free()
+            part.free()
+
+    def optimize(self, bm):
         self.resolved = self.targets(bm)
         edits, vertices, directions = plan(bm, self.resolved)
         self.summary = f"{edits} edits, {vertices} vertices, {len(bm.faces)} faces, {directions} directions"
         if getattr(self, 'snapshot', None) is None:
             self.report({'INFO'}, self.summary)
+        return edits

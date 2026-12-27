@@ -6,7 +6,7 @@ from .intersections import closest_intersection
 from .panels import split_bent_panels
 
 
-def fit_merge_boundary(bm, face, target, *, flex=False):
+def fit_merge_boundary(bm, face, target, *, flex=False, keep_stationary=False):
     rim = set(face.verts)
     neighbors = {f for v in rim for f in v.link_faces if f != face}
     bent = neighbors if flex else {f for f in neighbors if warped(f)}
@@ -19,6 +19,7 @@ def fit_merge_boundary(bm, face, target, *, flex=False):
     for v in movable:
         constraints[v] = [plane(f) for f in v.link_faces if f not in bent and len(f.verts)>3]
         positions[v] = v.co.copy()
+    prewarped = {f for f in bent if warped(f)} if keep_stationary else set()
     panels = {f: [] for f in bent}
     original = {v: v.co.copy() for f in panels for v in f.verts}
     # Use the original tessellation. Re-tessellating after the edit can
@@ -68,10 +69,58 @@ def fit_merge_boundary(bm, face, target, *, flex=False):
     moved = {v for v in positions if (positions[v]-v.co).length > 1e-6}
     for v, co in positions.items():
         v.co = co
-    split_bent_panels(bm, panels, moved, original)
+    split_bent_panels(bm, panels, moved, original, keep_warped=prewarped)
 
 
-def relax_rim(bm, face, target):
+def translate_panels(face, target):
+    """Fit local plane offsets without tilting the adjacent planar panels."""
+    import numpy as np
+    rim = set(face.verts)
+    panels = sorted({f for v in rim for f in v.link_faces if f != face}, key=lambda f: f.index)
+    verts = sorted({v for f in panels for v in f.verts} | rim, key=lambda v: v.index)
+    if len(verts) > 64 or len(panels) > 64:
+        raise ValueError("No compact planar neighborhood")
+    ids = {v:i for i,v in enumerate(verts)}
+    points = np.array([tuple(v.co) for v in verts])
+    rows, rhs = [], []
+    for v in verts:
+        i = ids[v]
+        for f in v.link_faces:
+            n = np.array(target.normal if f == face else tuple(f.normal))
+            row = np.zeros_like(points)
+            row[i] = n
+            if f == face:
+                rhs.append(target.offset - n @ points[i])
+            elif f in panels:
+                j = ids[f.verts[0]]
+                if j == i:
+                    continue
+                row[j] = -n
+                # Retain relative heights on already warped neighbors.
+                rhs.append(0.)
+            else:
+                rhs.append(0.)
+            rows.append(row.ravel())
+    matrix = np.asarray(rows)
+    delta = np.linalg.lstsq(matrix, rhs, rcond=1e-6)[0]
+    if np.max(np.abs(matrix @ delta - rhs)) > 1e-6:
+        raise ValueError("Neighbor normals conflict")
+    for v, p in zip(verts, points + delta.reshape(-1, 3)):
+        v.co = p
+
+
+def relax_rim(bm, face, target, *, partial=False, seed=None):
+    moves, tolerances = rim_positions(bm, face, target, partial=partial, seed=seed)
+    for v, co in moves.items():
+        v.co = co
+    for panel, bound in tolerances.items():
+        panel.normal_update()
+        center = panel.calc_center_median()
+        if any(abs(panel.normal.dot(v.co-center)) > bound + 1e-5 for v in panel.verts):
+            raise ValueError("Neighbor warp increased")
+
+
+def rim_positions(bm, face, target, *, partial=False, seed=None):
     """Fit adjacent panels together, keeping all more distant planes fixed."""
     import numpy as np
 
@@ -84,9 +133,19 @@ def relax_rim(bm, face, target):
         raise ValueError('Too many constraints for a local merge fit')
     ids = {v: i for i, v in enumerate(vertices)}
     points = np.array([tuple(v.co) for v in vertices])
+    # On a pre-warped mesh, straightening every neighboring n-gon may
+    # invert a small feature. Require improvement within its existing warp.
+    tolerances = {}
+    if partial:
+        for f in panels:
+            if warped(f):
+                center = f.calc_center_median()
+                tolerances[f] = max(abs(f.normal.dot(v.co-center)) for v in f.verts)
     allowed = np.tile(np.eye(3), (len(vertices), 1, 1))
     for i, v in enumerate(vertices):
         if v in rim:
+            if seed and v in seed:
+                points[i] = seed[v]
             n = np.array(target.normal)
             points[i] += n * (target.offset - n @ points[i])
             allowed[i] -= np.outer(n, n)
@@ -104,7 +163,7 @@ def relax_rim(bm, face, target):
         triangles.append(([ids[l.vert] for l in tri], np.array(n.normalized()), n.length))
     for _ in range(60):
         rows, residuals = [], []
-        for loop in loops:
+        for panel, loop in zip(panels, loops):
             patch = points[loop]
             centered = patch - patch.mean(axis=0)
             u, _, axes = np.linalg.svd(centered, full_matrices=False)
@@ -116,7 +175,9 @@ def relax_rim(bm, face, target):
             jacobian = np.zeros((len(loop), len(vertices), 3))
             jacobian[:, loop, :] = project[:, :, None] * (allowed[loop] @ normal)
             rows.extend(jacobian.reshape(len(loop), -1))
-            residuals.extend(centered @ normal)
+            error = centered @ normal
+            margin = .45*tolerances.get(panel, 0)
+            residuals.extend(error - np.clip(error, -margin, margin) if margin else error)
         for tri, normal, area in triangles:
             a, b, c = points[tri]
             gap = np.cross(b-a, c-a) @ normal - area * .1
@@ -138,5 +199,4 @@ def relax_rim(bm, face, target):
         a, b, c = points[tri]
         if np.cross(b-a, c-a) @ normal <= 0:
             raise ValueError('Merge would fold a neighbor')
-    for v, co in zip(vertices, points):
-        v.co = co
+    return {v: Vector(co) for v, co in zip(vertices, points)}, tolerances

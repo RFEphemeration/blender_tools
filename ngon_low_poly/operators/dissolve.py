@@ -6,7 +6,7 @@ from .common import RegionEdit
 from ..geometry.planes import Plane
 from ..geometry.topology import activate_face, commit, fit_region
 from ..geometry.strategies import merge_selection
-from ..geometry.constraints import plane
+from ..geometry.constraints import average_normal, plane
 
 
 def dissolve_vertex(bm, index, active_index=None, strict=False):
@@ -16,7 +16,7 @@ def dissolve_vertex(bm, index, active_index=None, strict=False):
     region = set(vertex.link_faces)
     boundary = {v for f in region for v in f.verts} - {vertex}
     if active_index is None:
-        normal = sum((f.normal for f in region), Vector())
+        normal = average_normal(region)
         center = sum((v.co for v in boundary), Vector()) / len(boundary)
         target = Plane.through(normal, center)
     else:

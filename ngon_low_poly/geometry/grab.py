@@ -41,6 +41,46 @@ def rails(edges, positive):
     return result
 
 
+def reachable(start):
+    from collections import deque
+    parents = {start: None}
+    queue = deque([start])
+    while queue:
+        v = queue.popleft()
+        for e in sorted(v.link_edges, key=lambda e: e.index):
+            w = e.other_vert(v)
+            if not e.hide and not w.hide and w not in parents:
+                parents[w] = v
+                queue.append(w)
+    return parents
+
+
+def snap_weld(bm, v, point):
+    from mathutils.geometry import intersect_point_line
+    parents = reachable(v)
+    dest = next((w for w in parents if w != v and (w.co-point).length < CONTACT), None)
+    if dest is None:
+        for edge in bm.edges:
+            a, b = edge.verts
+            if v in edge.verts or a not in parents or b not in parents:
+                continue
+            q, t = intersect_point_line(point, a.co, b.co)
+            if 0 < t < 1 and (q-point).length < CONTACT:
+                _, dest = bmesh.utils.edge_split(edge, a, t)
+                parents[dest] = min((a,b), key=lambda w: (w.co-v.co).length)
+                break
+    if dest is None:
+        raise ValueError("No visible vertex or edge at the snap position")
+    targets = {v: dest}
+    if not set(v.link_faces).intersection(dest.link_faces):
+        # Collapse the connecting strip to avoid a disconnected vertex fan.
+        w = parents[dest]
+        while w != v:
+            targets[w] = dest
+            w = parents[w]
+    return targets
+
+
 def weld_selection(bm, destinations, edges=()):
     """Remap the selected features, never incidental edges between them."""
     survivors = set(destinations.values())
@@ -70,8 +110,9 @@ def weld_selection(bm, destinations, edges=()):
     return survivors
 
 
-def grab_selection(bm, vertex):
-    edges = {e for e in bm.edges if e.select}
+def grab_selection(bm, vertex, group=False):
+    edges = ({e for f in bm.faces if f.select for e in f.edges} if group else
+             {e for e in bm.edges if e.select})
     verts = {v for v in bm.verts if v.select} if vertex else {v for e in edges for v in e.verts}
     if not verts:
         raise ValueError("Select a vertex or edge to move")
@@ -89,8 +130,8 @@ def slide_endpoint(vertex, amount):
     return amount == 1 or (not vertex and amount == -1)
 
 
-def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False, weld=False, extend=False):
-    edges, verts, faces = grab_selection(bm, vertex)
+def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False, weld=False, extend=False, group=False, positions=None):
+    edges, verts, faces = grab_selection(bm, vertex, group)
     split = adaptive and repair == 'split'
     bounded_fit = adaptive and mode == 'PUSH' and not split
     if split or bounded_fit:
@@ -118,16 +159,17 @@ def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False
             destinations = None
         elif not adaptive:
             raise ValueError("Enable topology changes to weld at a slide endpoint")
+    elif positions is not None:
+        for v in verts:
+            v.co = positions[v.index]
     elif mode == 'FREE' or Vector(offset).length_squared > 0:
         delta = Vector(offset)
-        for v in verts:
-            v.co += delta
         if mode == 'PUSH' and vertex and adaptive and weld:
             v, = verts
-            dest = next((e.other_vert(v) for e in v.link_edges if e.calc_length() < CONTACT), None)
-            if dest is None:
-                raise ValueError("No connected vertex at the weld position")
-            destinations = {v: dest}
+            destinations = snap_weld(bm, v, v.co + delta)
+        else:
+            for v in verts:
+                v.co += delta
     else:
         for v in verts:
             v.co += v.normal * amount
@@ -162,34 +204,36 @@ def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False
             relax_planes(bm, [f.index for f in faces], True, pinned=verts)
 
 
-def commit_grab(bm, mode, offset, amount, adaptive, *, vertex, weld, minimum=0., extend=False):
+def commit_grab(bm, mode, offset, amount, adaptive, *, vertex, weld, minimum=0.,
+                extend=False, group=False, positions=None, target_normals=None):
     """Prefer an intact planar fit, then local splits, then warn on residual warp."""
     def apply(mesh, repair):
         if minimum:
-            _, _, source = grab_selection(mesh, vertex)
+            _, _, source = grab_selection(mesh, vertex, group)
             widths = {f: panel_width(f) for f in source}
         patch_move(mesh, mode, offset, amount, adaptive, repair=repair,
-                   vertex=vertex, weld=weld, extend=extend)
+                   vertex=vertex, weld=weld, extend=extend, group=group, positions=positions)
         if minimum:
             mesh.normal_update()
-            _, _, result = grab_selection(mesh, vertex)
+            _, _, result = grab_selection(mesh, vertex, group)
             for face in result | {f for f in source if f.is_valid} | {f for f in mesh.faces if f.index < 0}:
                 check_width(face, minimum, widths.get(face))
 
+    direct = weld or (positions is None and not Vector(offset).length_squared)
     try:
         # A normal extrusion or an explicit weld retains its original
         # local split behavior. View and axis grabs can fit nearby corners.
-        if mode == 'PUSH' and adaptive and (weld or not Vector(offset).length_squared):
+        if mode == 'PUSH' and adaptive and direct:
             commit(bm, lambda mesh: apply(mesh, "split"))
             return True
-        commit(bm, lambda mesh: apply(mesh, "fit"))
+        commit(bm, lambda mesh: apply(mesh, "fit"), target_normals=target_normals)
         return True
     except ValueError:
-        if mode == 'PUSH' and (not adaptive or weld or not Vector(offset).length_squared):
+        if mode == 'PUSH' and (not adaptive or direct):
             raise
     if adaptive:
         try:
-            commit(bm, lambda mesh: apply(mesh, "split"),
+            commit(bm, lambda mesh: apply(mesh, "split"), target_normals=target_normals,
                    allow_existing_warp=mode != 'PUSH' and not (mode == 'SLIDE' and not extend and slide_endpoint(vertex, amount)))
             return True
         except ValueError:

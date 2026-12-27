@@ -215,7 +215,7 @@ class ImmediateEdit(MeshEdit):
 class RegionEdit(ImmediateEdit):
     """Merge and dissolve share their plane options and topology preference."""
     mode: bpy.props.EnumProperty(name="Normal", items=[
-        ('ACTIVE', "Active Face", ""), ('AVERAGE', "Average", "")], default='AVERAGE')
+        ('ACTIVE', "Active Face", ""), ('AVERAGE', "Average", "Weight each face normal by its area")], default='AVERAGE')
     strict: bpy.props.BoolProperty(name="Lock Neighbor Normals", default=False,
         description="Keep neighboring planes fixed, including those of triangles and warped faces")
 
@@ -242,8 +242,18 @@ def refresh_coordinates(context, mesh, bm, faces, vertices, *, replaced=False):
 def check_mesh(mesh, bm):
     if mesh.shape_keys:
         raise ValueError("Shape keys are unsupported")
-    if any(v.hide for v in bm.verts):
-        raise ValueError("Reveal hidden geometry first")
+    if any(v.hide for v in bm.verts) or any(f.hide for f in bm.faces) or any(e.hide for e in bm.edges):
+        seen = {v for v in bm.verts if v.select}
+        stack = list(seen)
+        while stack:
+            v = stack.pop()
+            if v.hide or any(e.hide for e in v.link_edges) or any(f.hide for f in v.link_faces):
+                raise ValueError("Reveal hidden geometry on the selected island first")
+            for edge in v.link_edges:
+                other = edge.other_vert(v)
+                if other not in seen:
+                    seen.add(other)
+                    stack.append(other)
 
 
 def selected(bm, count):
@@ -253,9 +263,21 @@ def selected(bm, count):
     return faces
 
 
-def corner(bm):
+def corner(bm, picked=-1):
     verts = [v for v in bm.verts if v.select]
     face = bm.faces.active
-    if len(verts) != 1 or face is None or face not in verts[0].link_faces:
-        raise ValueError("Make a face active, then select only one of its vertices")
+    panels = [f for f in bm.faces if f.select]
+    if len(panels) == 1:
+        face = panels[0]
+    if face in panels:
+        active = bm.select_history.active
+        if active in verts and face in active.link_faces:
+            return face.index, active.index
+        if any(v.index == picked for v in face.verts):
+            return face.index, picked
+        raise ValueError("Press 1 for vertex mode, then click one corner of the active face without Shift")
+    if len(verts) != 1:
+        raise ValueError("Select one vertex on the active face")
+    if face is None or face not in verts[0].link_faces:
+        raise ValueError("Select a face first, then press 1 and click a vertex on that face")
     return face.index, verts[0].index

@@ -1,9 +1,11 @@
 """Fallback order per edit. Only retry geometry rejections, never programming errors."""
+from itertools import combinations, islice
 from mathutils import Vector
 from .contacts import short_neighbors
-from .constraints import local_face_moves, warped
+from .constraints import local_face_moves, partial_rim, warped
 from .patch import CornerFanError
 from .limits import NarrowPanel
+from .merge_split import rim_positions
 from .topology import activate_face, commit, merge_region
 
 
@@ -25,10 +27,19 @@ def solve_face(session, target, distance):
                                         and any(e.is_manifold and not e.is_convex for e in active.edges)))
         if not narrow and (session.solid or not (twisted or crowded or isinstance(exc, CornerFanError))):
             raise
-        for vertex in active.verts:
-            if len(vertex.link_faces) == 4 and all(e.is_manifold for e in vertex.link_edges):
+        if crowded and not session.warped and not session.solid:
+            try:
+                return session.trim_neighbors(target)
+            except ValueError:
+                pass
+        corners = [v for v in active.verts if len(v.link_faces) == 4
+                   and all(e.is_manifold for e in v.link_edges)]
+        # A reversed panel at either end can invalidate both single flips.
+        # Bound the extra attempts on large n-gons during drag.
+        for size in range(1, min(1 if session.warped or distance is not None else 3, len(corners)) + 1):
+            for subset in islice(combinations(corners, size), None if size == 1 else 8):
                 try:
-                    return session.rebuild_rotation(target, alternate=vertex)
+                    return session.rebuild_rotation(target, alternate=subset)
                 except ValueError:
                     continue
         normal = Vector(target.normal)
@@ -38,6 +49,45 @@ def solve_face(session, target, distance):
             moves = local_face_moves(active, target, session.warped, session.limit)
             return session.flex_patch(moves)
         except ValueError:
+            # At crowded corners a stationary outer rim can invert a small
+            # triangle. Fit the adjoining panels before cutting diagonals.
+            if crowded and not session.warped and not session.solid:
+                try:
+                    fitted, _ = rim_positions(session.bm, active, target)
+                    travel = max(abs(normal.dot(v.co)-target.offset) for v in active.verts)
+                    budget = min(session.limit, 2 * travel)
+                    if all((p-v.co).length <= budget for v, p in fitted.items()):
+                        moves = {v: p for v, p in fitted.items() if v.co != p}
+                        if moves:
+                            return session.stage(session.patch.propose(moves, fitted_cap=target))
+                except ValueError:
+                    pass
+            # Keep all other panel supports when only one or two of them
+            # prevent a fit. Prefer a short rim movement within each tier.
+            panels = sorted({f for v in active.verts for f in v.link_faces
+                             if f != active and len(f.verts) > 3 and f not in session.warped},
+                            key=lambda f: f.index)
+            if not session.warped and distance is None and len(panels) <= 10:
+                for size in (1, 2):
+                    candidates = []
+                    for omit in combinations(panels, size):
+                        try:
+                            trial = local_face_moves(active, target, set(session.warped).union(omit), session.limit)
+                        except ValueError:
+                            continue
+                        candidates.append(trial)
+                    for trial in sorted(candidates, key=lambda m: sum((v.co-p).length_squared for v,p in m.items()))[:4]:
+                        try:
+                            return session.flex_patch(trial)
+                        except ValueError:
+                            continue
+            for factor in (() if session.warped or distance is not None else (4, 2, 1.25)):
+                try:
+                    trial = partial_rim(active, target, session.warped, factor)
+                    if all((point-v.co).length <= session.limit for v, point in trial.items()):
+                        return session.flex_patch(trial)
+                except ValueError:
+                    continue
             # Near-parallel supporting planes can send the corner far
             # beyond the next edge. Split only the newly bent panels
             # instead of insisting that those supports stay fixed.
@@ -55,7 +105,12 @@ def solve_face(session, target, distance):
 
 def merge_selection(bm, indices, active, average, strict, adaptive):
     def edit(mesh, strategy="fixed"):
+        region = [mesh.faces[i] for i in indices]
+        positions = {v: v.co.copy() for f in region for v in f.verts}
+        span = max(e.calc_length() for f in region for e in f.edges)
         face = merge_region(mesh, indices, active, average, strict, strategy=strategy)
+        if any(v.is_valid and (v.co-p).length > 2*span for v,p in positions.items()):
+            raise ValueError("Merge exceeds local corner travel")
         activate_face(mesh, face)
 
     try:
@@ -66,12 +121,20 @@ def merge_selection(bm, indices, active, average, strict, adaptive):
     region = {bm.faces[i] for i in indices}
     neighbors = {g for f in region for v in f.verts for g in v.link_faces} - region
     twisted = any(warped(f) for f in neighbors)
-    if not twisted or not adaptive:
+    if not twisted or len(indices) == 2 or not adaptive:
+        methods = ("translate", "relax", "partial", "hinge") if twisted else ("translate", "relax", "hinge")
+        for method in methods:
+            try:
+                return commit(bm, lambda m: edit(m, method), allow_existing_warp=twisted)
+            except ValueError:
+                continue
+        if not adaptive:
+            raise ValueError("Cannot merge without changing neighboring topology") from None
+    if adaptive and len(indices) == 2:
         try:
-            return commit(bm, lambda m: edit(m, "relax"))
+            return commit(bm, lambda m: edit(m, "collapse"), allow_existing_warp=True)
         except ValueError:
-            if not adaptive:
-                raise ValueError("Cannot merge without changing neighboring topology") from None
+            pass
     if twisted:
         return commit(bm, lambda m: edit(m, "warped"), allow_existing_warp=True)
     commit(bm, lambda m: edit(m, "split"))

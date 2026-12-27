@@ -1,4 +1,4 @@
-"""Edit Mode surface painting. Every variation starts at the same snapshot."""
+"""Edit Mode surface painting. Each stroke is a separate undoable edit."""
 from math import cos, sin, tau, radians
 import bpy
 import bmesh
@@ -99,7 +99,7 @@ def draw_mask(tool):
 class PlanarBrush(bpy.types.Operator):
     bl_idname = "mesh.ngon_brush"
     bl_label = "Planar Sculpt Brush"
-    bl_options = {'UNDO', 'BLOCKING'}
+    bl_options = set()
 
     variation: bpy.props.BoolProperty(name="Facets", default=False)
 
@@ -122,17 +122,10 @@ class PlanarBrush(bpy.types.Operator):
         self.area = context.area
         self.world = context.edit_object.matrix_world.copy()
         self.inverse = self.world.inverted_safe()
-        self.base = self.live.copy()
-        index_mesh(self.base)
-        self.tree = BVHTree.FromBMesh(self.base)
-        self.triangles = [[] for _ in self.base.faces]
-        for tri in self.base.calc_loop_triangles():
-            self.triangles[tri[0].face.index].extend(self.world @ loop.vert.co for loop in tri)
-        self.weights = {}
+        self.capture()
         self.control = 'F'
-        self.history = []
-        self.cursor = self.last = self.result = None
-        self.painting = self.erase = self.original = self.changed = False
+        self.cursor = self.last = None
+        self.painting = self.erase = False
         self.message = "Paint a region"
         self.handlers = [bpy.types.SpaceView3D.draw_handler_add(fn, (self,), 'WINDOW', stage)
                          for fn, stage in ((draw_cursor,'POST_PIXEL'),(draw_mask,'POST_VIEW'))]
@@ -140,15 +133,24 @@ class PlanarBrush(bpy.types.Operator):
         self.status()
         return {'RUNNING_MODAL'}
 
+    def capture(self):
+        self.base = self.live.copy()
+        index_mesh(self.base)
+        self.tree = BVHTree.FromBMesh(self.base)
+        self.triangles = [[] for _ in self.base.faces]
+        for tri in self.base.calc_loop_triangles():
+            self.triangles[tri[0].face.index].extend(self.world @ loop.vert.co for loop in tri)
+        self.weights = {}
+
     def status(self):
         kind = f"Facets  seed {self.settings.seed}  N: next" if self.variation else "Simplify"
-        state = "Original" if self.original else self.message
+        state = self.message
         key, label, _ = WHEEL_CONTROLS[self.control]
         value = getattr(self.settings, key)
         display = (f"{value}px" if key == 'radius' else
                    f"{value*360/tau:.0f}°" if key == 'merge_angle' else f"{value:.1%}")
         self.area.header_text_set(
-            f"{kind} | {state} | Wheel: {label} {display}   F/1–4   Shift: erase   Tab: compare   Enter: apply   Esc: cancel")
+            f"{kind} | {state} | Alt+wheel: {label} {display}   F/1–4   Release: apply   RMB: discard stroke   Esc: exit")
         self.area.tag_redraw()
 
     def dab(self, xy):
@@ -167,82 +169,74 @@ class PlanarBrush(bpy.types.Operator):
             else:
                 self.weights[i] = max(w,self.weights.get(i,0))
 
-    def display(self, mesh):
-        replace_mesh(self.live, mesh)
-        self.changed = mesh is not self.base
-        bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=True)
-
-    def preview(self):
-        if self.result is not None:
-            self.result.free()
-            self.result = None
-        self.original = False
-        self.message = "Paint a region"
-        if self.weights:
-            trial = self.base.copy()
+    def commit_stroke(self):
+        if not self.weights:
+            return
+        trial = self.base.copy()
+        try:
+            start, end = sculpt(trial, self.weights, self.settings, self.variation)
+        except (ValueError, RuntimeError) as exc:
+            self.message = str(exc)
+            trial.free()
+        else:
+            self.message = "  ".join(f"{label} {a} -> {b}" for label,a,b in zip("VFN",start,end))
             try:
-                start, end = sculpt(trial, self.weights, self.settings, self.variation)
-                self.message = "  ".join(f"{label} {a} → {b}" for label,a,b in zip("VFN",start,end))
-                self.result = trial
-            except (ValueError, RuntimeError) as exc:
+                replace_mesh(self.live, trial)
+                bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=True)
+                bpy.ops.ed.undo_push(message=self.bl_label)
+            finally:
                 trial.free()
-                self.message = str(exc)
-        if self.result is not None:
-            self.display(self.result)
-        elif self.changed:
-            self.display(self.base)
-        self.status()
+            self.base.free()
+            self.capture()
+        finally:
+            self.weights.clear()
+            self.status()
 
-    def finish(self, accept):
+    def finish(self):
         for handle in self.handlers:
             bpy.types.SpaceView3D.draw_handler_remove(handle, 'WINDOW')
         self.handlers = []
         self.area.header_text_set(None)
         self.area.tag_redraw()
-        try:
-            if accept and not self.changed:
-                self.display(self.result)
-            elif not accept and self.changed and self.live.is_valid:
-                self.display(self.base)
-        finally:
-            if self.result is not None:
-                self.result.free()
-            self.base.free()
-        return {'FINISHED'} if accept else {'CANCELLED'}
+        self.base.free()
+        return {'CANCELLED'}
 
     def cancel(self, context):
         if self.handlers:
-            self.finish(False)
+            self.finish()
 
     def modal(self, context, event):
         try:
             return self.handle(event)
         except Exception:
             if self.handlers:
-                self.finish(False)
+                self.finish()
             raise
 
     def handle(self, event):
         key = event.type
-        if key in {'ESC','RIGHTMOUSE','WINDOW_DEACTIVATE'}:
-            return self.finish(False)
-        if key in {'RET','NUMPAD_ENTER'} and event.value == 'PRESS':
-            if self.painting:
-                self.painting = False
-                self.preview()
-            if self.result is not None:
-                return self.finish(True)
+        if key in {'MIDDLEMOUSE', 'TRACKPADPAN', 'TRACKPADZOOM', 'MOUSEROTATE', 'TRACKPADROTATE'} or (
+                key in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and not event.alt):
+            return {'PASS_THROUGH'}
+        if key == 'RIGHTMOUSE' and self.painting:
+            self.painting = False
+            self.weights.clear()
+            self.status()
+            return {'RUNNING_MODAL'}
+        if key == 'Z' and event.ctrl and event.value == 'PRESS':
+            self.finish()
+            return {'CANCELLED', 'PASS_THROUGH'}
+        if key in {'ESC','RIGHTMOUSE','WINDOW_DEACTIVATE','RET','NUMPAD_ENTER'} and event.value != 'RELEASE':
+            return self.finish()
         if key in {'LEFTMOUSE','MOUSEMOVE'}:
             xy = Vector((event.mouse_x-self.region.x, event.mouse_y-self.region.y))
             self.cursor = xy
             self.erase = event.shift
             if key == 'LEFTMOUSE' and event.value == 'PRESS':
-                self.history = self.history[-15:] + [self.weights.copy()]
+                if event.alt:
+                    return {'PASS_THROUGH'}
                 self.painting = True
                 self.last = None
-                if self.changed:
-                    self.display(self.base)
-                self.original = False
             if self.painting:
                 steps = 1 if self.last is None else max(1, int((xy-self.last).length / (self.settings.radius*.3)))
                 for i in range(1, steps+1):
@@ -250,7 +244,7 @@ class PlanarBrush(bpy.types.Operator):
                 self.last = xy
                 if key == 'LEFTMOUSE' and event.value == 'RELEASE':
                     self.painting = False
-                    self.preview()
+                    self.commit_stroke()
             self.area.tag_redraw()
         elif key in {'WHEELUPMOUSE','WHEELDOWNMOUSE'} and not self.painting:
             step = 1 if key == 'WHEELUPMOUSE' else -1
@@ -258,7 +252,6 @@ class PlanarBrush(bpy.types.Operator):
             prop, _, amount = WHEEL_CONTROLS[control]
             if prop != 'radius':
                 setattr(self.settings, prop, getattr(self.settings, prop) + step*amount)
-                self.preview()
             else:
                 self.settings.radius += step * max(2, self.settings.radius//10)
             self.status()
@@ -266,14 +259,7 @@ class PlanarBrush(bpy.types.Operator):
             if key in WHEEL_CONTROLS and (self.variation or key != 'FIVE'):
                 self.control = key
                 self.status()
-            elif key == 'TAB' and self.result is not None:
-                self.original = not self.original
-                self.display(self.base if self.original else self.result)
-                self.status()
             elif self.variation and key in {'N','RIGHT_ARROW','LEFT_ARROW'}:
                 self.settings.seed = (self.settings.seed + (-1 if key == 'LEFT_ARROW' or event.shift else 1)) % 2147483647
-                self.preview()
-            elif key == 'Z' and event.ctrl and self.history:
-                self.weights = self.history.pop()
-                self.preview()
+                self.status()
         return {'RUNNING_MODAL'}

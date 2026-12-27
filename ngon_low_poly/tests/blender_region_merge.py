@@ -21,7 +21,7 @@ def check(source, indices):
                 f.select_set(f.index in indices)
             faces = [bm.faces[i] for i in indices]
             bm.faces.active = None if active is None else bm.faces[active]
-            expected = (sum((f.normal for f in faces), Vector()).normalized()
+            expected = (sum((f.normal * f.calc_area() for f in faces), Vector()).normalized()
                         if active is None else bm.faces.active.normal.copy())
             old_flat = [f for f in bm.faces if not f.select and not warped(f)]
             rim = {v for f in faces for v in f.verts}

@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 import bpy
 import bmesh
 from mathutils import Matrix, Vector
-from math import atan
+from math import pi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ngon_low_poly as addon
@@ -13,7 +13,7 @@ from ngon_low_poly.geometry.topology import index_mesh
 
 addon.register()
 ops = bpy.ops.mesh
-area = NS(type='VIEW_3D', header_text_set=lambda text: None, tag_redraw=lambda: None)
+area = NS(type='VIEW_3D', as_pointer=lambda: 123, header_text_set=lambda text: None, tag_redraw=lambda: None)
 wm = NS(ngon_adaptive=True, invoke_props_dialog=lambda op, width=300, **kw: {'RUNNING_MODAL'},
         modal_handler_add=lambda op: None)
 start = NS(ctrl=False, mouse_x=0)
@@ -87,7 +87,7 @@ for cls in addon.classes:
                 tool.mode = 'ACTIVE'
             assert tool.check(ctx)
         if name == 'mesh.ngon_simplify':
-            assert tool.execute(ctx) == {'RUNNING_MODAL'}
+            assert tool.preview_valid
             for key in ('MIDDLEMOUSE', 'WHEELUPMOUSE'):
                 assert tool.modal(ctx, NS(type=key)) == {'PASS_THROUGH'}
             assert bm.select_mode == modes
@@ -141,11 +141,12 @@ for cls in addon.classes:
         tool.handle_motion(NS(type='MOUSEMOVE', mouse_x=x, mouse_y=y, shift=False))
         return tool.target(tool.face)
     first = tilt(220, -1)
-    assert 0 < tool.angle < .02
-    assert tilt(220, 0).normal == (1, 0, 0)
+    assert abs(tool.angle - pi/4) < .001
+    tilt(1000, 0)
+    assert abs(tool.angle - pi) < 1e-6
     assert (Vector(first.normal) - Vector(tilt(220, 1).normal)).length < .04
     tilt(0, 220)
-    assert abs(tool.angle - atan(1)) < 1e-6
+    assert abs(tool.angle - pi/4) < 1e-6
     for v in tool.face.verts:
         v.co.x += .25
     assert tilt(220, -1) == first
@@ -154,19 +155,19 @@ for cls in addon.classes:
     assert not tool.handle_motion(NS(type='LEFT_SHIFT', value='PRESS'))
     assert tool.angle == before
     tool.handle_motion(NS(type='MOUSEMOVE', mouse_x=0, mouse_y=130, shift=True))
-    assert abs(tool.angle - atan(112/220)) < 1e-6
+    assert abs(tool.angle - pi*112/880) < 1e-6
     tilt(0, 130)
-    assert abs(tool.angle - atan(112/220)) < 1e-6
+    assert abs(tool.angle - pi*112/880) < 1e-6
     key = NS(type='Y', value='PRESS', mouse_x=0, mouse_y=130, shift=False)
     tool.handle_motion(key)
     assert tool.axis_name == 'Y'
     tool.handle_motion(key)
-    assert tool.axis_name == 'D' and abs(tool.angle - atan(112/220)) < 1e-6
+    assert tool.axis_name == 'D' and abs(tool.angle - pi*112/880) < 1e-6
     tool.handle_motion(key)
     tool.handle_motion(NS(type='MOUSEMOVE', mouse_x=0, mouse_y=230, shift=True))
     key.mouse_y = 230
     tool.handle_motion(key)
-    assert tool.axis_name == 'D' and abs(tool.angle - atan(122/220)) < 1e-6
+    assert tool.axis_name == 'D' and abs(tool.angle - pi*122/880) < 1e-6
     bm.free()
     print(cls.bl_idname, 'stable tilt passed')
 # Drag a single corner beyond the opposite end of its vertical edge.

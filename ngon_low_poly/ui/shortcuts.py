@@ -7,6 +7,7 @@ bindings = []
 SHORTCUTS = (
     ('G', False, False, 'MOVE'),
     ('R', False, False, 'ROTATE'),
+    ('F', False, False, 'CONNECT'),
     ('M', False, False, 'MERGE'),
     ('B', True, False, 'CUT'),
     ('B', True, True, 'CUT'),
@@ -36,7 +37,9 @@ def command(action, bm, adaptive):
         active = bm.faces.active
         panel = (nf == 1 and active is not None and active.select
                  and bm.select_history.active == active and nv == ne == len(active.verts))
-        if (not panel and action == 'MOVE' and ne and 'EDGE' in bm.select_mode
+        if nf > 1 and 'FACE' in bm.select_mode:
+            op = 'ngon_translate' if action == 'MOVE' else 'ngon_rotate'
+        elif (not panel and action == 'MOVE' and ne and 'EDGE' in bm.select_mode
                 and nv == len({v for e in bm.edges if e.select for v in e.verts})):
             op = 'ngon_move_edge'
         elif nf == 1:
@@ -48,6 +51,10 @@ def command(action, bm, adaptive):
         else:
             return None
         return op + ('_topology' if adaptive else '')
+    if action == 'CONNECT' and nv == 2 and not ne:
+        a, b = (v for v in bm.verts if v.select)
+        if not bm.edges.get((a,b)) and set(a.link_faces).intersection(b.link_faces):
+            return 'ngon_connect'
     if action == 'CUT' and (edge or nv == 1):
         return 'ngon_slide_cut'
     if action == 'DISSOLVE':
@@ -55,9 +62,11 @@ def command(action, bm, adaptive):
             return 'ngon_dissolve_edge'
         if nv == 1:
             return 'ngon_dissolve_vertex'
+    if action == 'MERGE' and nv >= 2 and ('VERT' in bm.select_mode or nf < 2):
+        return 'ngon_merge_vertices'
     if action == 'MERGE' and nf >= 2:
         return 'ngon_merge'
-    if (action == 'RIP' and nv == 1) or (action == 'MERGE' and edge):
+    if action == 'RIP' and (nv == 1 or nf):
         return 'vertex_rip_merge_keep_normals'
     return None
 
@@ -79,7 +88,21 @@ class PlanarShortcut(bpy.types.Operator):
             return {'PASS_THROUGH'}
         # Let the actual edit own its undo entry and Adjust Last Operation
         # panel. The shortcut dispatcher is deliberately not registered.
-        result = getattr(bpy.ops.mesh, name)('INVOKE_DEFAULT', True, planar_shortcut=True)
+        options = {}
+        if self.action == 'RIP' and any(f.select for f in bm.faces):
+            from mathutils import Vector
+            from ..operators.projection import DragView
+            view = DragView(context)
+            mouse = Vector((event.mouse_x-view.region.x, event.mouse_y-view.region.y)) - view.size
+            face = bm.faces.active
+            if face is None or not face.select:
+                face = next(f for f in bm.faces if f.select)
+            bm.verts.index_update()
+            hits = [((hit[0]-mouse).length, v.index) for v in face.verts
+                    if (hit := view.project(v.co)) is not None]
+            if hits:
+                options['corner_index'] = min(hits)[1]
+        result = getattr(bpy.ops.mesh, name)('INVOKE_DEFAULT', True, planar_shortcut=True, **options)
         return {'CANCELLED'} if 'CANCELLED' in result else {'FINISHED'}
 
 

@@ -66,6 +66,7 @@ def test_drag(cls):
     tool.parallel = False
     bm = setup()
     ctx = SimpleNamespace(edit_object=bpy.context.edit_object,
+                          tool_settings=bpy.context.tool_settings, scene=bpy.context.scene,
                           area=SimpleNamespace(type='VIEW_3D', tag_redraw=lambda: None,
                                                header_text_set=lambda text: None),
                           window_manager=SimpleNamespace(modal_handler_add=lambda op: None))
@@ -78,6 +79,14 @@ def test_drag(cls):
     ctx.window = SimpleNamespace(cursor_warp=lambda x,y: None)
 
     def event(name, x=0, shift=False, y=0):
+        # Replay the original geometric limit cases at equivalent pitches.
+        if (cls.bl_idname in {'mesh.ngon_rotate', 'mesh.ngon_rotate_topology'}
+                and max(abs(x), abs(y)) >= 100 and not shift
+                and getattr(tool, 'axis_name', 'D') == 'D'):
+            from math import hypot, pi
+            radius = hypot(x, y)
+            gain = 880 * atan(radius / 220) / (pi * radius)
+            x, y = x * gain, y * gain
         return SimpleNamespace(type=name, mouse_x=430+x, mouse_y=320+y,
                                shift=shift, ctrl=False, value='PRESS')
 
@@ -213,6 +222,74 @@ def test_drag(cls):
 test_drag(addon.operators.face_translate.FaceTranslate)
 test_drag(addon.operators.face_rotate.FaceRotate)
 test_drag(addon.operators.face_rotate_topology.FaceRotateTopology)
+
+
+def test_pivots():
+    settings = bpy.context.tool_settings
+    cursor = bpy.context.scene.cursor
+    previous, location = settings.transform_pivot_point, cursor.location.copy()
+    try:
+        for command, edge in ((ops.ngon_rotate, False), (ops.ngon_rotate_topology, False),
+                              (ops.ngon_rotate_edge, True), (ops.ngon_rotate_edge_topology, True)):
+            for mode in ('ACTIVE_ELEMENT', 'CURSOR'):
+                bm = setup()
+                obj = bpy.context.edit_object
+                obj.location = (2, -3, 4)
+                obj.rotation_euler = (.2, .4, .7)
+                obj.scale = (2, .6, 1.3)
+                bpy.context.view_layer.update()
+                face = bm.faces.active
+                vertex = max(face.verts, key=lambda v: sum(v.co))
+                if edge:
+                    pick_edge(bm, next(e for e in face.edges if all(v.co.x > 0 for v in e.verts)))
+                point = vertex.co.copy()
+                settings.transform_pivot_point = mode
+                if mode == 'ACTIVE_ELEMENT':
+                    bm.select_history.add(vertex)
+                else:
+                    cursor.location = obj.matrix_world @ point
+                assert command(axis=(1,0,0), angle=.12) == {'FINISHED'}, (command, mode)
+                assert min((v.co-point).length for v in bm.verts) < 1e-5, (command, mode)
+                assert any(abs(v.co.z-1) > .1 for v in bm.verts if v.select)
+        bm = setup([(0,0,0),(4,0,0),(2,2,0),(0,2,0)], [(0,1,2,3)])
+        settings.transform_pivot_point = 'BOUNDING_BOX_CENTER'
+        from ngon_low_poly.operators.face_rotate import transform_pivot
+        assert transform_pivot(bpy.context, bm, bm.faces.active) == Vector((2,1,0))
+        for mode in ('MEDIAN_POINT', 'INDIVIDUAL_ORIGINS'):
+            settings.transform_pivot_point = mode
+            assert transform_pivot(bpy.context, bm, bm.faces.active) is None
+    finally:
+        settings.transform_pivot_point = previous
+        cursor.location = location
+
+
+test_pivots()
+
+
+def test_group_transform():
+    for adaptive in (False, True):
+        move = ops.ngon_translate_topology if adaptive else ops.ngon_translate
+        rotate = ops.ngon_rotate_topology if adaptive else ops.ngon_rotate
+        bm = setup([(x, y, 0) for x in (0, 1, 2, 4, 5) for y in (0, 1)],
+                   [(0,2,3,1), (2,4,5,3), (6,8,9,7)])
+        ops.select_all(action='SELECT')
+        assert move(distance=.2) == {'FINISHED'}
+        assert all(abs(v.co.z-.2) < 1e-5 for v in bm.verts)
+        settings = bpy.context.tool_settings
+        previous = settings.transform_pivot_point
+        settings.transform_pivot_point = 'INDIVIDUAL_ORIGINS'
+        try:
+            assert rotate(axis=(0,1,0), angle=2.) == {'FINISHED'}
+        finally:
+            settings.transform_pivot_point = previous
+        assert all(f.select and f.normal.z < 0 for f in bm.faces)
+        for ids, x in ((range(6),1.), (range(6,10),4.5)):
+            center = sum((bm.verts[i].co for i in ids), Vector()) / len(ids)
+            assert (center-Vector((x,.5,.2))).length < 1e-5
+        assert all(abs(e.calc_length()-1.) < 1e-5 for e in bm.edges)
+
+
+test_group_transform()
 
 for rotate, slope, expected in ((ops.ngon_rotate, 1.5, 5), (ops.ngon_rotate_topology, 15, 21)):
     bm = setup()
@@ -515,7 +592,7 @@ assert all((bm.faces[i].calc_center_median()-centers[i]).length < 1e-5 for i in 
 bm = setup([(0,0,0),(1,0,0),(1,1,0),(0,1,.5)], [(0,1,2),(0,2,3)])
 for f in bm.faces:
     f.select_set(True)
-expected = (bm.faces[0].normal + bm.faces[1].normal).normalized()
+expected = (bm.faces[0].normal * bm.faces[0].calc_area() + bm.faces[1].normal * bm.faces[1].calc_area()).normalized()
 assert ops.ngon_transfer_normal(mode='AVERAGE') == {'FINISHED'}
 assert len(mesh().faces) == 2 and len(bm.edges) == 5
 assert all((f.normal-expected).length < 1e-5 for f in bm.faces)
@@ -528,7 +605,7 @@ for f in bm.faces:
 bm.faces.active = None
 centers = [f.calc_center_median() for f in bm.faces]
 assert ops.ngon_transfer_normal(mode='AVERAGE') == {'FINISHED'}
-assert all((f.normal-Vector((1,1,1)).normalized()).length < 1e-5 for f in mesh().faces)
+assert all((f.normal-Vector((4,1,1)).normalized()).length < 1e-5 for f in mesh().faces)
 assert all((f.calc_center_median()-centers[f.index]).length < 1e-5 for f in bm.faces)
 
 bm = setup()
@@ -580,7 +657,7 @@ for mode in ['AVERAGE', 'ACTIVE']:
                [(i,(i+1)%4,4) for i in range(4)])
     for f in bm.faces:
         f.select_set(True)
-    normal = sum((f.normal for f in bm.faces), Vector()).normalized()
+    normal = sum((f.normal * f.calc_area() for f in bm.faces), Vector()).normalized()
     center = sum((v.co for v in bm.verts if v.index != 4), Vector()) / 4
     if mode == 'ACTIVE':
         normal = bm.faces.active.normal.copy()
@@ -597,9 +674,20 @@ for mode in ['AVERAGE', 'ACTIVE']:
     for f in bm.faces:
         f.select_set(True)
     expected = bm.faces.active.normal.copy() if mode == 'ACTIVE' else (
-        bm.faces[0].normal + bm.faces[1].normal).normalized()
+        bm.faces[0].normal * bm.faces[0].calc_area() + bm.faces[1].normal * bm.faces[1].calc_area()).normalized()
     assert ops.ngon_merge(mode=mode) == {'FINISHED'}
     assert len(mesh().faces) == 1 and mesh().faces[0].normal.dot(expected) > .99999
+
+# A remembered Active Face setting must also work after box selection.
+for stale in (False, True):
+    bm = setup([(-1,0,0), (0,-1,0), (1,0,0), (0,1,1), (3,0,0), (4,0,0), (3,1,0)],
+               [(0,1,2), (0,2,3), (4,5,6)])
+    for f in bm.faces:
+        f.select_set(f.index < 2)
+    bm.faces.active = bm.faces[2] if stale else None
+    expected = Vector((0,-1,2)).normalized()
+    assert ops.ngon_merge(mode='ACTIVE') == {'FINISHED'}
+    assert len(bm.faces) == 2 and (bm.faces.active.normal-expected).length < 1e-5
 
 bm = setup()
 corner(bm, bm.faces.active.verts[0])
@@ -619,11 +707,17 @@ for height in (.1, .05):
     assert len(bm.faces) == 11 and any(len(f.verts) == 7 for f in bm.faces)
     assert bm.verts[8] in bm.faces.active.verts and bm.verts[8].select
 
-bm = setup([(1,0,0), (0,1,0), (-1,0,0), (0,-1,0), (0,0,1)],
-           [(0,1,4), (1,2,4), (2,3,4), (3,0,4), (3,2,1,0)])
-corner(bm, bm.verts[4])
-assert ops.vertex_rip_merge_keep_normals(distance=.1) == {'FINISHED'}
-assert len(mesh().verts) == 6
+for pick in ('history', 'pointer', 'vertex'):
+    bm = setup([(1,0,0), (0,1,0), (-1,0,0), (0,-1,0), (0,0,1)],
+               [(0,1,4), (1,2,4), (2,3,4), (3,0,4), (3,2,1,0)])
+    if pick == 'history':
+        bm.select_history.add(bm.verts[4])
+    elif pick == 'pointer':
+        bm.faces[1].select_set(True)
+    else:
+        corner(bm, bm.verts[4])
+    assert ops.vertex_rip_merge_keep_normals(distance=.1, corner_index=4 if pick == 'pointer' else -1) == {'FINISHED'}
+    assert len(mesh().verts) == 6
 bm = mesh()
 ops.select_all(action='DESELECT')
 a, b = sorted(bm.verts, key=lambda v: -v.co.z)[:2]
@@ -640,6 +734,7 @@ assert all(e.is_manifold for e in mesh().edges)
 
 bm = setup([(0,0,0),(1,0,0),(0,1,0),(2,0,0),(3,0,0),(2,1,.2)],
            [(0,1,2),(3,4,5)])
+ops.select_all(action='DESELECT')  # global direction clustering across both islands
 assert ops.ngon_simplify(vertices=6, directions=1) == {'FINISHED'}
 assert len(clusters(mesh().faces, .001)) == 1
 bm = setup([(0,0,0),(1,0,0),(0,1,0),(2,0,0),(3,0,0),(2,1,0)],
