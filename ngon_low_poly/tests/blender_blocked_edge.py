@@ -48,7 +48,15 @@ def check(slide, pixels):
         tool.modal(ctx, event('MOUSEMOVE', pixels))
         preview = sorted(tuple(v.co) for v in bm.verts if v.select)
         assert len(preview) == 2 and preview != original
-        if not slide:
+        if slide:
+            forward = {v:v.co.copy() for v in tool.coords}
+            tool.modal(ctx, event('MOUSEMOVE', -pixels))
+            assert tool.extend
+            for v, start in tool.coords.items():
+                assert (v.co + forward[v] - 2*start).length < 1e-5
+            tool.modal(ctx, event('MOUSEMOVE', pixels))
+            assert not tool.extend
+        else:
             assert not tool.limited
         assert tool.modal(ctx, event('LEFTMOUSE', pixels)) == {'FINISHED'}
         assert sorted(tuple(v.co) for v in bm.verts if v.select) == preview

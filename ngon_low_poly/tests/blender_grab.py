@@ -279,7 +279,7 @@ assert grab.modal(ctx, NS(type='ESC')) == {'CANCELLED'}
 assert all(point.co == start for point, start in grab.coords.items())
 print('Typed edge factor and endpoint guard passed')
 
-# Choose a side, hold Alt and cross the origin. Releasing Alt restores
+# Choose a side and cross the origin. Holding Alt reselects
 # the other side. A full extension must never weld either endpoint.
 from ngon_low_poly.geometry.grab import rails
 for sign in (-1, 1):
@@ -291,11 +291,11 @@ for sign in (-1, 1):
     grab.start_patch(ctx, NS(mouse_x=0, mouse_y=0), 'SLIDE')
     expected = {v: 2*v.co - w.co for v,w in rails({edge}, sign>0).items()}
     grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=sign*20, mouse_y=0, shift=False))
-    grab.modal(ctx, NS(type='LEFT_ALT', value='PRESS'))
     grab.modal(ctx, NS(type='MOUSEMOVE', mouse_x=-sign*200, mouse_y=0, shift=False))
     assert grab.extend and grab.factor == sign
     assert all(v.co == p for v,p in expected.items())
     if sign < 0:
+        grab.modal(ctx, NS(type='LEFT_ALT', value='PRESS'))
         grab.modal(ctx, NS(type='LEFT_ALT', value='RELEASE'))
         assert not grab.extend and abs(grab.factor) < 1
         assert grab.modal(ctx, NS(type='ESC')) == {'CANCELLED'}

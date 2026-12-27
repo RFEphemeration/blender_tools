@@ -71,7 +71,7 @@ at the current mouse position. Each switch discards the previous preview and sta
 | Edge | Vertex | Movement |
 | --- | --- | --- |
 | GG | G | Push/pull follows the mouse. With **Allow Topology Changes**, it can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl during an unlocked vertex drag to snap to a visible vertex or edge of the island. Endpoints take priority. A distant weld can collapse the connecting strip. |
-| G | GG | Point toward an incident edge to slide a vertex. For multiple edges, drag along the projected rails. Each corner follows the component of the drag along its rail. Hold Alt to extend and Ctrl+Alt to weld a collapsing edge at a true rail intersection. Ctrl alone snaps endpoints. Welding requires topology changes. |
+| G | GG | Point toward an incident edge to slide a vertex. For multiple edges, drag along the projected rails. Each corner follows the component of the drag along its rail. Drag back through the start to extend. Hold Ctrl to snap endpoints or weld a collapsing edge at a true rail intersection. Welding requires topology changes. |
 | GGG | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
 
 For push/pull, press **G** on a vertex or **GG** on an edge and then hold **Alt** to move parallel
@@ -101,8 +101,9 @@ hold Alt before moving and drag away from the neighboring vertex.
 Confirm while holding Alt. The opposite endpoint still requires Ctrl
 to weld. A negative vertex factor extends the edge, including at -1.
 
-For **single-edge G**, drag left or right to choose the rails. Hold Alt and
-drag through the starting position to extend along those same rails.
+For **single-edge G**, drag left or right to choose the rails. Drag through
+the starting position to extend along those same rails. For one or more
+edges, hold Alt to reselect rails and release to keep the new choice.
 In F9, **Extend Rails** reverses travel along the chosen side. An edge
 extension is limited to one rail length and never welds at that limit.
 

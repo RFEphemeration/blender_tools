@@ -234,7 +234,7 @@ class EdgeGrab(PlanePicker):
         self.plane_ids = ''
         self.extend = False
         self.rail_side = None
-        self.paths = self.held_paths = None
+        self.held_paths = None
         self.slide_data = ''
         self.rail = None
         self.planes = []
@@ -286,7 +286,7 @@ class EdgeGrab(PlanePicker):
             elif self.adaptive:
                 endpoint = slide_endpoint(getattr(self, "vertex", False), self.factor)
                 label += "   Weld on confirm" if endpoint else "   Ctrl: snap"
-            label += "   Alt: extend"
+            label += "   Alt: extend" if getattr(self, "vertex", False) else "   Alt: reselect rails"
             return label + hint
         if getattr(self, "alt", False) and self.planes:
             return f"{self.plane_label()}   Release Alt to pick another face"
@@ -417,9 +417,9 @@ class EdgeGrab(PlanePicker):
                 self.factor = 1 if self.delta.x > 0 else -1
             self.extend = False
             if self.factor:
-                if self.alt and value is None:
-                    if self.rail_side is None:
-                        self.rail_side = self.factor < 0
+                if value is None:
+                    if self.rail_side is None or self.alt:
+                        self.rail_side = self.factor > 0
                     self.extend = self.rail_side != (self.factor > 0)
                     if self.extend:
                         amount = min(1., abs(self.delta.x/gesture.SLIDE_PIXELS))
@@ -429,7 +429,8 @@ class EdgeGrab(PlanePicker):
                     for v, w in rails(self.edges_selected, self.factor > 0).items():
                         v.co = slide_position(v.co, w.co, along)
                 except ValueError as exc:
-                    self.patch_error = str(exc) + "   G: free move"
+                    self.rail_side = None
+                    self.patch_error = str(exc) + "   G: push/pull"
         else:
             self.offset = (0, 0, 0)
             self.distance = self.delta.x * self.units_per_pixel if value is None else value
@@ -439,16 +440,15 @@ class EdgeGrab(PlanePicker):
     def slide_edges(self, context, snap):
         from .slide_paths import screen_rails, project_paths, snap_paths
         view = DragView(context)
-        held = self.held_paths if self.alt else None
+        held = None if self.alt else self.held_paths
         paths = held or screen_rails(view, self.edges_selected, self.delta)
-        if self.alt and not self.held_paths:
+        if self.delta.length_squared and (self.alt or not self.held_paths):
             self.held_paths = paths
-        self.paths = paths
-        factors = project_paths(view, paths, self.delta, self.alt)
+        factors = project_paths(view, paths, self.delta, extend=True)
         region = view.region
         cursor = self.last_mouse - view.size - Vector((getattr(region,'x',0),getattr(region,'y',0)))
         self.weld = bool(snap and self.adaptive and snap_paths(
-            view, self.edges_selected, paths, factors, cursor, self.alt))
+            view, self.edges_selected, paths, factors, cursor, extend=True))
         self.extend = any(t < 0 for t in factors.values())
         self.factor = max(map(abs,factors.values()))
         self.slide_data = json.dumps([self.factor, self.weld,
@@ -571,8 +571,6 @@ class EdgeGrab(PlanePicker):
                     self.pick_plane(context, event)
                 else:
                     self.alt = event.value == 'PRESS'
-                    self.held_paths = self.paths if self.alt else None
-                    self.rail_side = self.factor > 0 if self.alt and self.factor else None
                 self.patch_preview(context, gesture.snap_held(event))
                 return {'RUNNING_MODAL'}
         text = gesture.edit_number(self.number_text, event)
@@ -608,7 +606,7 @@ class EdgeGrab(PlanePicker):
                 if all(v.co == p for v, p in self.coords.items()):
                     self.cancel(context)
                     return {'CANCELLED'}
-                snapped = self.weld or slide_endpoint(self.vertex, self.factor)
+                snapped = self.weld or (not self.extend and slide_endpoint(self.vertex, self.factor))
                 self.reset_patch()
                 try:
                     self.apply_edit(self.bm)

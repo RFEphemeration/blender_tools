@@ -521,7 +521,7 @@ if available('two edge slide'):
     from ngon_low_poly.operators.edge_grab import EdgeGrab
     from ngon_low_poly.operators.projection import DragView
 
-    for first in ('LEFT_ALT', 'LEFT_CTRL'):
+    for first in ('LEFT_ALT', 'LEFT_CTRL', 'CTRL_ONLY'):
         bm = read('two edge slide')
         ctx = NS(edit_object=bpy.context.edit_object,
                  area=NS(tag_redraw=lambda:None, header_text_set=lambda text:None),
@@ -540,9 +540,14 @@ if available('two edge slide'):
         drag.start_patch(ctx, mouse('G',start), 'SLIDE')
         drag.modal(ctx, mouse('MOUSEMOVE',start+Vector((0,.1,0))))
         assert not drag.patch_error and any(v.co != co for v,co in original.items())
-        drag.modal(ctx, mouse(first,hit,first=='LEFT_CTRL'))
-        drag.modal(ctx, mouse('MOUSEMOVE',hit,first=='LEFT_CTRL'))
-        drag.modal(ctx, mouse('LEFT_CTRL' if first=='LEFT_ALT' else 'LEFT_ALT',hit,True))
+        if first == 'CTRL_ONLY':
+            drag.modal(ctx, mouse('MOUSEMOVE',hit))
+            assert drag.extend and not drag.weld
+            drag.modal(ctx, mouse('LEFT_CTRL',hit,True))
+        else:
+            drag.modal(ctx, mouse(first,hit,first=='LEFT_CTRL'))
+            drag.modal(ctx, mouse('MOUSEMOVE',hit,first=='LEFT_CTRL'))
+            drag.modal(ctx, mouse('LEFT_CTRL' if first=='LEFT_ALT' else 'LEFT_ALT',hit,True))
         assert drag.weld and (bm.verts[35].co-bm.verts[36].co).length < 1e-6
         if first == 'LEFT_ALT':
             drag.modal(ctx, mouse('LEFT_CTRL',hit,False,'RELEASE'))
