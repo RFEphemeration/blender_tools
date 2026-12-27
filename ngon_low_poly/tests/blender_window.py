@@ -177,7 +177,7 @@ def scenario():
         bm.normal_update()
         bmesh.update_edit_mesh(bpy.context.edit_object.data)
         before = normals()
-        expected = (before[0]+before[1]).normalized()
+        expected = (first.normal*first.calc_area() + second.normal*second.calc_area()).normalized()
         bpy.ops.ed.undo_push(message="Before transfer")
         assert bpy.ops.mesh.ngon_transfer_normal('INVOKE_DEFAULT', True, mode='ACTIVE') == {'FINISHED'}
     yield
