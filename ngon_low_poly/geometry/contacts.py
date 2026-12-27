@@ -30,6 +30,19 @@ def resolve_rim(faces, planes, target, groups, points, loops, secondary=None):
     # Visit both kinds so a subsequent drag can reverse that transition.
     edges = dict.fromkeys(active.edges)
     edges.update(dict.fromkeys(e for v in active.verts for e in v.link_edges))
+    # Two shortening edges can share a corner. Process the first contact
+    # along a translation, independent of where the face loop starts.
+    if secondary is None and tuple(target.normal) == tuple(planes[active].normal):
+        def depth(edge):
+            a, b = edge.verts
+            if len(groups[a]) == len(groups[b]) == 1:
+                i, j = next(iter(groups[a])), next(iter(groups[b]))
+                if (Vector(points[j])-Vector(points[i])).dot(b.co-a.co) < 0:
+                    apex = contact_point(edge, active, planes)
+                    if apex is not None:
+                        return abs(active.normal.dot(apex-active.verts[0].co))
+            return float('inf')
+        edges = sorted(edges, key=depth)
     for edge in edges:
         if (not edge.is_manifold or
                 any(v in used or len(v.link_faces) != 3 or len(groups[v]) != 1
@@ -72,6 +85,60 @@ def resolve_rim(faces, planes, target, groups, points, loops, secondary=None):
 
     if collapsed:
         compact(points, loops, collapsed)
+
+
+
+def follow_rim_contact(points, loops, original, supports, target):
+    """Try a second exchange sharing a corner with a completed rim flip."""
+    if not loops.get(0) or len(loops[0]) == len(original[0]):
+        return
+    rim = set(loops[0])
+    exchanged = rim.symmetric_difference(original[0])
+    changed = exchanged.copy()
+    # Include the surviving endpoint of a vanished edge.
+    for ring in (original[0], loops[0]):
+        for j, v in enumerate(ring):
+            if v in exchanged:
+                changed.update((ring[j-1], ring[(j+1) % len(ring)]))
+    incident = {}
+    for k, ring in loops.items():
+        for v in ring:
+            incident.setdefault(v, set()).add(k)
+    planes = dict(enumerate(supports))
+    planes[0] = target
+    candidates = []
+    shrinking = len(rim) < len(original[0])
+    for first, ring in loops.items():
+        if len(ring) <= 3:
+            continue
+        for j, b in enumerate(ring):
+            a = ring[j-1]
+            if not ({a,b} & changed & rim) or len(incident[a]) != 3 or len(incident[b]) != 3:
+                continue
+            shared = incident[a] & incident[b]
+            if len(shared) != 2 or first != min(shared) or (first == 0) != shrinking:
+                continue
+            second = max(shared)
+            left, = incident[a]-shared
+            right, = incident[b]-shared
+            if len(loops[second]) <= 3 or set(loops[left]).intersection(loops[right]):
+                continue
+            sides = (planes[left], planes[right])
+            trial = points.copy()
+            try:
+                trial[a] = closest_intersection(points[a], (planes[first], *sides))
+                trial[b] = closest_intersection(points[b], (planes[second], *sides))
+            except ValueError:
+                continue
+            result = {k: list(r) for k,r in loops.items()}
+            result[first].remove(b)
+            result[second].remove(a)
+            result[left].insert(result[left].index(a), b)
+            result[right].insert(result[right].index(b), a)
+            travel = max((Vector(trial[i])-Vector(points[i])).length for i in (a, b))
+            candidates.append((travel, trial, result))
+    for _, trial, result in sorted(candidates, key=lambda item: item[0]):
+        yield trial, result
 
 
 def compact(points, loops, collapsed):

@@ -20,7 +20,7 @@ def rings(links):
         yield ring
 
 
-def clip_slide(faces, seeds, target, cap, sign=-1, coords=None):
+def clip_slide(faces, seeds, target, cap, sign=-1, coords=None, *, local_slide=False):
     def co(v):
         return v.co if coords is None else coords[v]
 
@@ -30,6 +30,8 @@ def clip_slide(faces, seeds, target, cap, sign=-1, coords=None):
     # Flood only from the edited feature, not from unrelated vertices on
     # the same side of the infinite plane.
     removed = set(seeds)
+    if local_slide:
+        origin_gap = min(gap(v) for v in removed)
     stack = list(removed)
     visited = set()
     while stack:
@@ -59,6 +61,11 @@ def clip_slide(faces, seeds, target, cap, sign=-1, coords=None):
                     stack.append(other)
             if all(a in removed for _, a in hits):
                 visited.add(face)
+
+    # A flood through a saddle can escape over a ridge into a different
+    # lobe. A local slide must not consume geometry above its start plane.
+    if local_slide and any(gap(v) < origin_gap - CONTACT for v in removed):
+        raise ValueError("Slide would cut a surrounding feature")
 
     points, ids, loops, links = [], {}, {}, {}
 

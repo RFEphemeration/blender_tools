@@ -6,7 +6,7 @@ from . import gesture
 from .face_rotate import RotationDrag, FaceRotationDrag, RegionRotation
 from .face_translate import TranslationDrag
 from .face_slide import FaceSlide
-from ..geometry.contacts import rim_contacts
+from ..geometry.contacts import rim_contacts, follow_rim_contact
 from ..geometry.patch import CornerLayout, trim_options
 from ..geometry.strategies import solve_face
 from ..geometry.slide import clip_slide
@@ -94,7 +94,7 @@ class RotationSession(TransformSession):
         target = self.planes[active].translated(distance)
         if not shelves or not self.closed or self.solid or self.warped or abs(distance) > self.limit:
             return self.generate(target, distance=distance)
-        from ..geometry.shelf import retract, extend
+        from ..geometry.shelf import retract, extend, local_shelves
         try:
             result = retract(self, distance)
             if result:
@@ -109,6 +109,13 @@ class RotationSession(TransformSession):
             return self.trim_neighbors(target)
         except ValueError:
             pass
+        from ..geometry.junction import junctions
+        for trial in junctions(self.layout, self.supports, target):
+            try:
+                self.check_travel(trial.points, self.limit, set(trial.loops[0]))
+                return self.stage(trial)
+            except ValueError:
+                continue
         # Find the last section using only supported solutions. Do not
         # overwrite a displayed coordinate preview during the search.
         self.coordinate_result = None
@@ -137,6 +144,14 @@ class RotationSession(TransformSession):
                 break
             if abs(distance-depth) <= 1e-5:
                 continue
+            for candidate in local_shelves(points, rings, self.supports, distance-depth, target):
+                try:
+                    self.check_travel(candidate.points, self.limit, set(candidate.loops[0]))
+                    result = self.stage(candidate)
+                except ValueError:
+                    continue
+                self.used_shelf = True
+                return result
             try:
                 result = self.stage(extend(points, rings, self.supports, distance-depth, target))
                 self.used_shelf = True
@@ -151,12 +166,27 @@ class RotationSession(TransformSession):
             dot(target.normal, e.other_vert(v).co) < self.planes[active].offset - CONTACT
             for v in active.verts for e in v.link_edges if e not in active.edges
         ):
-            points, faces = clip_slide(self.faces, active.verts, target, 0)
-        elif self.solid:
+            try:
+                points, faces = clip_slide(self.faces, active.verts, target, 0, local_slide=True)
+            except ValueError:
+                if self.solid:
+                    raise
+            else:
+                return self.build(points, faces, target)
+        if self.solid:
             points, faces = self.solid.cut(target)
         else:
             points, faces = self.layout.rebuild(self.planes, target)
-            return self.build_layout(points, faces, target)
+            try:
+                return self.build_layout(points, faces, target)
+            except ValueError:
+                for trial, loops in follow_rim_contact(points, faces, self.layout.rings, self.supports, target):
+                    try:
+                        self.check_travel(trial, self.limit, set(loops[0]))
+                        return self.build(trial, loops, target)
+                    except ValueError:
+                        continue
+                raise
         return self.build(points, faces, target)
 
     def generate(self, target, distance=None):
@@ -204,7 +234,16 @@ class RotationSession(TransformSession):
             raise ValueError("Rotation collapsed the selected face")
         self.check_travel(points, self.limit, set(faces[0]))
         if not self.solid:
-            return self.build_layout(points, faces, target)
+            try:
+                return self.build_layout(points, faces, target)
+            except ValueError:
+                for trial, loops in follow_rim_contact(points, faces, self.layout.rings, self.supports, target):
+                    try:
+                        self.check_travel(trial, self.limit, set(loops[0]))
+                        return self.build(trial, loops, target)
+                    except ValueError:
+                        continue
+                raise
         return self.build(points, faces, target)
 
 

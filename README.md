@@ -114,11 +114,17 @@ Typing overrides snapping. If the requested value exceeds travel,
 edit it or cancel. Enter cannot accept a shorter move by mistake.
 
 When a supported slide reaches a limit on a closed, planar, nonconvex
-island, the adaptive move can continue from the last valid rim. If the
-header shows **Shelf**, press **S** during the drag to compare the
+island, the adaptive move checks successive edge contacts in travel
+order. Neighboring faces can meet or separate while staying on their
+original planes. Inward slides avoid cutting through a ridge into a
+different part of the island. If the rim can't continue directly,
+the solver tries adding walls along just the blocked edges
+while the other sides extend on their original planes. If no local solution
+fits, it can still build a shelf around the entire rim.
+If the header shows **Shelf**, press **S** during the drag to compare the
 alternative and **S** again to switch back. A second move can retract a
-straight shelf with equal-height quad sides. A cut that removes a face
-can lose the information needed to restore it.
+shelf with equal-height quad sides, including some inclined pairs.
+A cut that removes a face can lose the information needed to restore it.
 
 Hold Ctrl during adaptive face translation or a planar cut to snap the
 moving plane to a nearby vertex contact. The header shows a successful snap.

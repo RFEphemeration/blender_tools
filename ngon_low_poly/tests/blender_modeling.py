@@ -183,6 +183,104 @@ if available('constrained rotate and move'):
         assert not any(warped(f) for f in bm.faces if not f.hide)
         assert all(e.is_manifold and e.is_contiguous for e in bm.edges if not e.hide)
 
+if available('translate shelf extrusion'):
+    bm = read('translate shelf extrusion')
+    face = bm.faces.active
+    # The saved file is the old result. Retract the eight straight walls
+    # in memory, then repeat that exact pull using the current solver.
+    v = face.verts[0]
+    edge, = [e for e in v.link_edges if e not in face.edges]
+    height = (v.co-edge.other_vert(v).co).dot(face.normal)
+    assert ops.ngon_translate_topology(distance=-height) == {'FINISHED'}
+    index_mesh(bm)
+    session = RotationSession(bm, bm.faces.active)
+    original = [v.co.copy() for v in session.verts]
+    count = len(bm.faces)
+    for distance, maximum in ((.005, 0), (.03, 3), (height, 4)):
+        verts, panels = session.translate(distance)
+        assert len(panels) <= len(session.faces) + maximum
+        for i, support in enumerate(session.supports[1:], 1):
+            n = Vector(support.normal)
+            assert panels[i].normal.dot(n) > .99999
+            assert all(abs(n.dot(v.co)-support.offset) < 1e-5 for v in panels[i].verts)
+        session.delete(verts)
+    assert ops.ngon_translate_topology(distance=height) == {'FINISHED'}
+    assert len(bm.faces) <= count + 4
+    assert ops.ngon_translate_topology(distance=-height) == {'FINISHED'}
+    assert len(bm.faces) == count
+    restored = RotationSession(bm, bm.faces.active)
+    assert len(restored.verts) == len(original)
+    assert all(min((v.co-p).length for v in restored.verts) < 1e-5 for p in original)
+
+expected_area = None
+if available('push full cutoff extrude expected'):
+    reference = read('push full cutoff extrude expected').faces.active
+    expected_area = reference.calc_area()
+    expected_center = reference.calc_center_median().copy()
+    bm = bmesh.from_edit_mesh(bpy.context.edit_object.data)
+    count = len(bm.faces)
+    corners = [v.co.copy() for v in RotationSession(bm, reference).verts if len(v.link_edges)>2]
+    assert ops.ngon_translate_topology(distance=-.06) == {'FINISHED'}
+    assert len(bm.faces) == count
+    assert ops.ngon_translate_topology(distance=.06) == {'FINISHED'}
+    assert len(bm.faces) == count
+    assert all(min((p-v.co).length for v in bm.verts if not v.hide)<1e-5 for p in corners)
+    assert abs(bm.faces.active.calc_area()-expected_area) < 1e-6
+
+for name in ('push full cutoff', 'push full cutoff shelves', 'push full cutoff shelves 2'):
+    if not available(name):
+        continue
+    bm = read(name)
+    # The second and third files highlight suspicious sides of the same cap.
+    direction = Vector((-.9725, -.0167, .2323))
+    face = max((f for f in bm.faces if f.normal.dot(direction) > .99999),
+               key=lambda f: f.calc_area())
+    walls = [g for e in face.edges for g in e.link_faces
+             if len(g.verts) == 4 and abs(g.normal.dot(face.normal)) < .03]
+    assert len(walls) == 5 and any(g.select for g in [face, *walls])
+    height = sum((face.verts[0].co-v.co).dot(face.normal) for g in walls
+                 for v in g.verts if v not in face.verts) / (2*len(walls))
+    if name == 'push full cutoff':
+        session = RotationSession(bm, face)
+        for depth in (.07, .0731, .0732, .075, .1, .15, .2):
+            verts, panels = session.translate(-depth)
+            assert .015 < panels[0].calc_area() < .05
+            assert len(panels) >= len(session.faces)-len(walls)
+            session.delete(verts)
+    ops.select_all(action='DESELECT')
+    face.select_set(True)
+    bm.faces.active = face
+    assert ops.ngon_translate_topology(distance=-height) == {'FINISHED'}
+    index_mesh(bm)
+    session = RotationSession(bm, bm.faces.active)
+    original = [v.co.copy() for v in session.verts]
+    verts, panels = session.translate(height)
+    assert len(panels) == len(session.faces) + int(name == 'push full cutoff')
+    for i, support in enumerate(session.supports[1:], 1):
+        n = Vector(support.normal)
+        assert panels[i].normal.dot(n) > .99999
+        assert all(abs(n.dot(v.co)-support.offset) < 1e-5 for v in panels[i].verts)
+    session.delete(verts)
+    assert ops.ngon_translate_topology(distance=height) == {'FINISHED'}
+    assert ops.ngon_translate_topology(distance=-height) == {'FINISHED'}
+    restored = RotationSession(bm, bm.faces.active)
+    assert len(restored.verts) == len(original)
+    assert all(min((v.co-p).length for v in restored.verts) < 2e-5 for p in original)
+    if name == 'push full cutoff':
+        if expected_area:
+            offset = (expected_center-bm.faces.active.verts[0].co).dot(bm.faces.active.normal)
+            verts, panels = restored.translate(offset)
+            assert len(panels) == len(restored.faces)
+            assert abs(panels[0].calc_area()-expected_area) < .03*expected_area
+            restored.delete(verts)
+        # Separate committed gestures across the saddle from the clean base.
+        for distance in (-.1, .1):
+            assert ops.ngon_translate_topology(distance=distance) == {'FINISHED'}
+            index_mesh(bm)
+            assert len(RotationSession(bm, bm.faces.active).faces) == len(restored.faces)
+        back = RotationSession(bm, bm.faces.active)
+        assert all(min((v.co-p).length for v in back.verts) < 2e-5 for p in original)
+
 if available('BirchTree simplification wip'):
     bm = read('BirchTree simplification wip')
     selected = selected_component(bm)
