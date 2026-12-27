@@ -89,6 +89,47 @@ def scenario():
         yield
         assert state() == before
         print('Visibility and undo passed', facets, flush=True)
+    # A native toolbar click must reach the cursor tool in one press.
+    area.spaces.active.show_region_toolbar = True
+    area.spaces.active.show_region_ui = True
+    yield
+    toolbar = next(r for r in area.regions if r.type == 'TOOLS')
+    sidebar = next(r for r in area.regions if r.type == 'UI')
+    header = next(r for r in area.regions if r.type == 'HEADER')
+
+    def click(r, dx, dy):
+        x,y = r.x+dx, r.y+r.height-dy
+        send('MOUSEMOVE','NOTHING',x,y)
+        send('LEFTMOUSE','PRESS',x,y)
+        send('LEFTMOUSE','RELEASE',x,y)
+
+    for r in (sidebar,header):
+        start(False)
+        yield
+        click(r, r.width//2, r.height//2)
+        yield
+        assert not active() and state() == before
+        send('ESC')
+        yield
+    start(True)
+    yield
+    click(toolbar, 20, 60)
+    yield
+    tool = window.workspace.tools.from_space_view3d_mode('EDIT_MESH')
+    print('Toolbar',tool.idname, toolbar.width, flush=True)
+    assert not active() and tool.idname == 'builtin.cursor' and state() == before
+    send('MOUSEMOVE','NOTHING')
+    yield
+    start(False)
+    with context():
+        bpy.ops.wm.tool_set_by_id(name='builtin.select_box')
+    yield
+    yield
+    assert not active()
+    start(True)
+    send('TAB')
+    yield
+    assert not active() and window.view_layer.objects.active.mode == 'OBJECT'
     print('Brush window passed',flush=True)
 
 

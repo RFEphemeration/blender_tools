@@ -117,6 +117,10 @@ class PlanarBrush(bpy.types.Operator):
         self.region = next(r for r in context.area.regions if r.type == 'WINDOW')
         self.view = context.space_data.region_3d
         self.area = context.area
+        self.workspace = context.workspace
+        self.tool_id = self.workspace.tools.from_space_view3d_mode('EDIT_MESH').idname
+        self.manager = context.window_manager
+        self.timer = self.manager.event_timer_add(.2, window=context.window)
         self.world = context.edit_object.matrix_world.copy()
         self.inverse = self.world.inverted_safe()
         self.capture()
@@ -150,7 +154,7 @@ class PlanarBrush(bpy.types.Operator):
         value = getattr(self.settings, key)
         display = (f"{value}px" if key == 'radius' else
                    f"{value*360/tau:.0f}°" if key == 'merge_angle' else f"{value:.1%}")
-        self.area.header_text_set(
+        self.workspace.status_text_set(
             f"{kind} | {state} | Alt+wheel: {label} {display}   F/1–4   Release: apply   RMB: discard stroke   Esc: exit")
         self.area.tag_redraw()
 
@@ -197,8 +201,10 @@ class PlanarBrush(bpy.types.Operator):
         for handle in self.handlers:
             bpy.types.SpaceView3D.draw_handler_remove(handle, 'WINDOW')
         self.handlers = []
-        self.area.header_text_set(None)
-        self.area.tag_redraw()
+        self.manager.event_timer_remove(self.timer)
+        self.workspace.status_text_set(None)
+        if self.area in bpy.context.screen.areas[:]:
+            self.area.tag_redraw()
         self.base.free()
         return {'CANCELLED'}
 
@@ -208,11 +214,43 @@ class PlanarBrush(bpy.types.Operator):
 
     def modal(self, context, event):
         try:
+            if (context.mode != 'EDIT_MESH' or context.edit_object.data != self.mesh
+                    or context.workspace != self.workspace or not self.live.is_valid
+                    or self.area not in context.screen.areas[:] or self.area.type != 'VIEW_3D'
+                    or self.workspace.tools.from_space_view3d_mode('EDIT_MESH').idname != self.tool_id):
+                self.finish()
+                return {'CANCELLED', 'PASS_THROUGH'}
+            if event.type.startswith('TIMER'):
+                return {'PASS_THROUGH'}
+            if event.type in {'TAB', 'SPACE', 'F3'} and event.value == 'PRESS':
+                self.finish()
+                return {'CANCELLED', 'PASS_THROUGH'}
+            if not self.in_view(event) and event.type != 'WINDOW_DEACTIVATE':
+                if self.cursor is not None:
+                    self.cursor = self.last = None
+                    self.area.tag_redraw()
+                if event.type in {'LEFTMOUSE','RIGHTMOUSE'} and event.value == 'PRESS':
+                    # Let Blender dispatch the same click to its native UI.
+                    self.finish()
+                    return {'CANCELLED', 'PASS_THROUGH'}
+                if event.type == 'LEFTMOUSE' and event.value == 'RELEASE' and self.painting:
+                    self.painting = False
+                    self.weights.clear()
+                    self.status()
+                return {'PASS_THROUGH'}
             return self.handle(event)
         except Exception:
             if self.handlers:
                 self.finish()
             raise
+
+    def in_view(self, event):
+        # Sidebars and tool shelves can overlap the WINDOW rectangle.
+        def contains(r):
+            return (r.width > 1 and r.height > 1 and r.x <= event.mouse_x < r.x+r.width
+                    and r.y <= event.mouse_y < r.y+r.height)
+        return contains(self.region) and not any(
+            contains(r) for r in self.area.regions if r.type != 'WINDOW')
 
     def handle(self, event):
         key = event.type
