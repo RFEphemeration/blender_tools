@@ -40,6 +40,37 @@ class FaceSlide(PlanePicker):
     group = alt = False
     rail_index: bpy.props.IntProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
 
+    def track_normal(self, context, center, axis):
+        # Keep projection fixed at the original selection, even as its rim changes.
+        self.drag_axis = axis.copy()
+        self.drag_center = center.copy()
+        self.drag_context = context if getattr(context, "region_data", None) else None
+        if self.drag_context:
+            view = DragView(context)
+            start = view.project(center)
+            end = view.project(center + axis*self.units_per_pixel)
+            if start and end:
+                pixels = (end[0]-start[0]).length
+                if pixels > .02:
+                    self.units_per_pixel /= pixels
+
+    def normal_pixels(self):
+        if not self.drag_context:
+            return self.delta.x
+        movement = cursor_offset(self.drag_context, self.drag_center, self.delta, axis=self.drag_axis)
+        return movement.dot(self.drag_axis)/self.units_per_pixel
+
+    def handle_motion(self, event):
+        if event.type != 'MOUSEMOVE' or not getattr(self, 'drag_context', None):
+            return super().handle_motion(event)
+        pixels = self.normal_pixels()
+        if pixels == self.pixels:
+            return False
+        self.pixels = pixels
+        self.set_amount(pixels)
+        self.snap_requested = gesture.snap_held(event)
+        return True
+
     def draw(self, context):
         if self.rail_index >= 0:
             self.layout.label(text=f"Along edge {self.rail_index}")
@@ -85,7 +116,9 @@ class FaceSlide(PlanePicker):
                       if sum(f.select for f in e.link_faces) < 2}
         adjacent = {f for v in self.coords for f in v.link_faces if not f.select}
         self.capture_planes(context, adjacent or faces, self.center)
-        self.units_per_pixel = sum(e.calc_length() for e in self.face.edges) / (200*len(self.face.edges))
+        if self.group:
+            self.units_per_pixel = sum(e.calc_length() for e in self.face.edges) / (200*len(self.face.edges))
+            self.track_normal(context, self.center, self.group_normal)
 
     def restore_region(self):
         if self.region:
@@ -139,7 +172,7 @@ class FaceSlide(PlanePicker):
                     label = f"Edge {self.rail_index}"
                 else:
                     axis = self.group_normal
-                    amount = self.delta.x * self.units_per_pixel
+                    amount = self.normal_pixels() * self.units_per_pixel
                     label = "Group along active normal"
                 self.distance = amount if value is None else value
                 offset = axis*self.distance
@@ -197,7 +230,7 @@ class FaceSlide(PlanePicker):
             if self.group:
                 self.preview_group(context)
             else:
-                self.pixels, self.last_x = self.delta.x, event.mouse_x
+                self.pixels, self.last_x = self.normal_pixels(), event.mouse_x
                 self.set_amount(self.pixels)
                 self.mouse_amount = self.distance
                 if self.number_text:

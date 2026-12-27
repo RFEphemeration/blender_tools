@@ -172,7 +172,7 @@ class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
 
     def begin_drag(self, context):
         self.setup_edge(self.bm)
-        self.direction = 'VIEW' if self.adaptive else 'D'
+        self.direction = 'VIEW'
         self.offset = (0,0,0)
         self.delta = Vector((0,0))
         self.drag_context = context

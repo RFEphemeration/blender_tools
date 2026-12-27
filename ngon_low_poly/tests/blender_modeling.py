@@ -90,7 +90,7 @@ rotation = ['rotate split 2 '+suffix for suffix in ('before', 'after', 'after mo
 if available(*rotation):
     targets = [plane(read(name).faces.active) for name in rotation[1:]]
     bm = read(rotation[0])
-    session = RotationSession(bm, bm.faces.active)
+    session = RotationSession(bm, bm.faces.active, 'AUTO')
     for target, maximum in zip(targets, (31, 26)):
         verts, faces = session.generate(target)
         assert len(faces) <= maximum
@@ -104,12 +104,12 @@ if available('test rock'):
     for depth in (.01, .2, .34, .35, .36, .38, .4, .42, .44):
         bm = base.copy()
         index_mesh(bm)
-        session = RotationSession(bm, bm.faces[13])
+        session = RotationSession(bm, bm.faces[13], 'AUTO')
         session.commit(session.translate, -depth)
         if depth >= .35:
             assert len(bm.faces) > len(base.faces)
         index_mesh(bm)
-        session = RotationSession(bm, bm.faces.active)
+        session = RotationSession(bm, bm.faces.active, 'AUTO')
         session.commit(session.translate, depth)
         assert len(bm.verts) == len(base.verts) and len(bm.faces) == len(base.faces)
         ids = {v: min(base.verts, key=lambda p: (p.co-v.co).length) for v in bm.verts}
@@ -194,7 +194,7 @@ if available('translate shelf extrusion'):
     height = (v.co-edge.other_vert(v).co).dot(face.normal)
     assert ops.ngon_translate_topology(distance=-height) == {'FINISHED'}
     index_mesh(bm)
-    session = RotationSession(bm, bm.faces.active)
+    session = RotationSession(bm, bm.faces.active, 'AUTO')
     original = [v.co.copy() for v in session.verts]
     count = len(bm.faces)
     for distance, maximum in ((.005, 0), (.03, 3), (height, 4)):
@@ -253,7 +253,7 @@ for name in ('push full cutoff', 'push full cutoff shelves', 'push full cutoff s
     bm.faces.active = face
     assert ops.ngon_translate_topology(distance=-height) == {'FINISHED'}
     index_mesh(bm)
-    session = RotationSession(bm, bm.faces.active)
+    session = RotationSession(bm, bm.faces.active, 'AUTO')
     original = [v.co.copy() for v in session.verts]
     verts, panels = session.translate(height)
     assert len(panels) == len(session.faces) + int(name == 'push full cutoff')
@@ -561,5 +561,38 @@ if available('two edge slide'):
         assert len(bm.verts)==len(committed)
         assert all((Vector(p)-Vector(q)).length<1e-6
                    for p,q in zip(committed,sorted(tuple(v.co) for v in bm.verts)))
+
+from types import SimpleNamespace as NS
+from mathutils import Matrix
+from ngon_low_poly.operators.face_rotate_topology import FaceTranslateTopology
+bpy.ops.object.mode_set(mode='OBJECT')
+ops.primitive_cube_add()
+bpy.ops.object.mode_set(mode='EDIT')
+ops.select_mode(type='FACE')
+bm = mesh()
+ctx = NS(edit_object=bpy.context.edit_object,
+         area=NS(type='VIEW_3D',tag_redraw=lambda:None,header_text_set=lambda text:None),
+         region=NS(type='WINDOW',width=800,height=800,x=0,y=0),
+         region_data=NS(perspective_matrix=Matrix.Diagonal((.4,.4,.4,1))),
+         window_manager=NS(modal_handler_add=lambda tool:None))
+
+def vertical(key,y=0):
+    return NS(type=key,value='PRESS',mouse_x=400,mouse_y=400+y,ctrl=False,shift=False)
+
+for multi in (False,True):
+    ops.select_all(action='DESELECT')
+    face = max(bm.faces,key=lambda f:f.normal.y)
+    face.select_set(True)
+    bm.faces.active = face
+    if multi:
+        max(bm.faces,key=lambda f:f.normal.x).select_set(True)
+    tool = type('Drag',FaceTranslateTopology.__bases__[:-1],{})()
+    assert tool.invoke(ctx,vertical('G')) == {'RUNNING_MODAL'}
+    tool.modal(ctx,vertical('MOUSEMOVE',16))
+    assert abs(tool.distance-.1)<1e-5
+    assert abs(bm.faces.active.calc_center_median().y-1.1)<1e-5
+    assert tool.modal(ctx,vertical('ESC')) == {'CANCELLED'}
+    assert abs(bm.faces.active.calc_center_median().y-1)<1e-5
+
 addon.unregister()
 print('Modeling checks passed')

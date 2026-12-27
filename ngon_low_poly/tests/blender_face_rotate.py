@@ -32,7 +32,9 @@ def check(cls, cancel):
         original = sorted(tuple(v.co) for v in bm.verts)
         stationary = {tuple(v.co) for v in bm.verts if v not in tool.face.verts}
         if tool.adaptive:
-            tool.session = RotationSession(bm, tool.face)
+            # The four warped supports have no fixed-plane solution.
+            # Retain this as a reference test of the retired fitting path.
+            tool.session = RotationSession(bm, tool.face, 'AUTO')
         tool.use_center = True
         tool.axis_name = 'D'
         for axis in ((1,0,0), (0,1,0), (0,0,1), (1,1,1)):
@@ -67,7 +69,11 @@ def check(cls, cancel):
                 next_tool = type(tool)()
                 next_tool.use_center = True
                 next_tool.axis, next_tool.angle = axis, angle
-                next_tool.apply_edit(bm)
+                if tool.adaptive:
+                    reference = RotationSession(bm, face, 'AUTO')
+                    reference.commit(reference.generate, expected)
+                else:
+                    next_tool.apply_edit(bm)
                 index_mesh(bm)
                 assert (len(bm.verts), len(bm.faces)) == size
                 assert [f for f in bm.faces if f.select] == [bm.faces.active]

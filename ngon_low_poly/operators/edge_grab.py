@@ -252,7 +252,7 @@ class EdgeGrab(PlanePicker):
                                     sum(self.coords.values(), Vector()) / len(self.coords))
         self.last_mouse = Vector((event.mouse_x, event.mouse_y))
         self.delta = Vector((0, 0))
-        self.lock = 'D' if mode == 'PUSH' and not self.adaptive else None
+        self.lock = None
         self.offset = (0, 0, 0)
         self.factor = self.distance = 0
         self.patch_status(context)

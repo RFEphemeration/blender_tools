@@ -46,8 +46,9 @@ Selecting its perimeter manually restores edge movement.
 ### Moving and rotating faces
 
 In Face Select mode, **G** moves a single face along its normal. With
-multiple faces selected, it moves them together along the active face's
-normal. Press G first, then hold **Alt** over a neighboring face to slide
+multiple faces selected, it moves their planes along the active face's
+normal. Drag in the projected direction of that normal, or horizontally
+when looking straight at the face. Press G first, then hold **Alt** over a neighboring face to slide
 the selection parallel to it. Within eight pixels of a boundary edge or
 an edge leaving the selection, Alt picks the edge direction instead.
 Release Alt to resume normal movement. Confirm while holding Alt to keep
@@ -69,7 +70,7 @@ at the current mouse position. Each switch discards the previous preview and sta
 
 | Keys | Edge and vertex movement |
 | --- | --- |
-| G | With **Allow Topology Changes**, push/pull follows the mouse and can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl during an unlocked vertex drag to snap to a visible vertex or edge of the island. Endpoints take priority. A distant weld can collapse the connecting strip. |
+| G | Push/pull follows the mouse. With **Allow Topology Changes**, it can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl during an unlocked vertex drag to snap to a visible vertex or edge of the island. Endpoints take priority. A distant weld can collapse the connecting strip. |
 | GG | Point toward an incident edge to slide a vertex. For multiple edges, drag along the projected rails. Each corner follows the component of the drag along its rail. Hold Alt to extend and Ctrl+Alt to weld a collapsing edge at a true rail intersection. Ctrl alone snaps endpoints. Welding requires topology changes. |
 | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
 
@@ -100,7 +101,7 @@ hold Alt before moving and drag away from the neighboring vertex.
 Confirm while holding Alt. The opposite endpoint still requires Ctrl
 to weld. A negative vertex factor extends the edge, including at -1.
 
-For **edge GG**, drag left or right to choose the rails. Hold Alt and
+For **single-edge GG**, drag left or right to choose the rails. Hold Alt and
 drag through the starting position to extend along those same rails.
 In F9, **Extend Rails** reverses travel along the chosen side. An edge
 extension is limited to one rail length and never welds at that limit.
@@ -203,7 +204,7 @@ the other side. In vertex slide, **Slide Toward** picks a connected edge
 by direction. For vertex push/pull, clear the local offset to adjust
 **Normal Distance** instead.
 
-- Translate by moving horizontally. Right increases the offset.
+- Drag along the projected face normal. When looking straight at a face, drag right to increase the offset.
 - Face and edge rotation use Blender's **Transform Pivot Point** at the
   start of the gesture. With left-click selection, use Shift+right-click
   to place the 3D cursor. To rotate about a particular corner, select the

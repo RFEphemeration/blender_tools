@@ -20,7 +20,7 @@ from ..geometry.solid import ConvexSolid
 
 
 class RotationSession(TransformSession):
-    def __init__(self, bm, active, resolution='AUTO'):
+    def __init__(self, bm, active, resolution='FIXED'):
         self.resolution = resolution
         super().__init__(bm, active)
         self.limit = rotation_limit(active)
@@ -351,7 +351,7 @@ class FaceRotateTopology(RegionRotation, IslandPreview, FaceRotationDrag, bpy.ty
 
 class AdaptiveTranslationDrag(FaceSlide, SlideSnap, IslandPreview, TranslationDrag):
     adaptive = True
-    hint = "Move left/right   Alt: adjacent edge or face   Ctrl: snap to vertex   "
+    hint = "Drag along normal   Alt: adjacent edge or face   Ctrl: snap to vertex   "
 
     def apply_normal(self, bm):
         face, = selected(bm, 1)

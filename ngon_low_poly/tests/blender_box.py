@@ -210,7 +210,16 @@ verts, faces = drag.session.generate(target)
 assert min(map(panel_width, faces.values())) < .01
 drag.session.delete(verts)
 bpy.context.window_manager.ngon_min_width = .025
-session = RotationSession(bm, top)
+# Fixed supports stop at the minimum width. Keep the original alternate
+# fit covered separately so it remains available for comparison.
+from ngon_low_poly.geometry.limits import NarrowPanel
+try:
+    RotationSession(bm, top).generate(target)
+except NarrowPanel:
+    pass
+else:
+    raise AssertionError("Fixed planes accepted a sliver or relaxed supports")
+session = RotationSession(bm, top, 'AUTO')
 for angle in (.24, .3, .4):
     target = session.planes[top].rotated((1,0,0), top.calc_center_median(), angle)
     verts, faces = session.generate(target)

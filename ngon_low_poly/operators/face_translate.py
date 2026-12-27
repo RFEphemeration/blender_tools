@@ -14,6 +14,8 @@ class TranslationDrag(PlaneDrag):
     def begin_drag(self, context):
         self.units_per_pixel = sum(e.calc_length() for e in self.face.edges) / (
             200 * len(self.face.edges))
+        if isinstance(self, FaceSlide):
+            self.track_normal(context, self.face.calc_center_median(), self.face.normal)
 
     def set_amount(self, pixels):
         self.distance = pixels * self.units_per_pixel
@@ -29,7 +31,7 @@ class FaceTranslate(FaceSlide, FaceLocalFit, TranslationDrag, bpy.types.Operator
     bl_idname = "mesh.ngon_translate"
     bl_label = "Translate Face Along Normal"
 
-    hint = "Move left/right   Alt: adjacent edge or face   "
+    hint = "Drag along normal   Alt: adjacent edge or face   "
 
     def apply_normal(self, bm):
         self.bm = bm
