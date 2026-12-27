@@ -225,6 +225,8 @@ class PlanarBrush(bpy.types.Operator):
             if event.type in {'TAB', 'SPACE', 'F3'} and event.value == 'PRESS':
                 self.finish()
                 return {'CANCELLED', 'PASS_THROUGH'}
+            if self.painting and event.type == 'RIGHTMOUSE':
+                return self.discard_stroke()
             if not self.in_view(event) and event.type != 'WINDOW_DEACTIVATE':
                 if self.cursor is not None:
                     self.cursor = self.last = None
@@ -234,9 +236,7 @@ class PlanarBrush(bpy.types.Operator):
                     self.finish()
                     return {'CANCELLED', 'PASS_THROUGH'}
                 if event.type == 'LEFTMOUSE' and event.value == 'RELEASE' and self.painting:
-                    self.painting = False
-                    self.weights.clear()
-                    self.status()
+                    return self.discard_stroke()
                 return {'PASS_THROUGH'}
             return self.handle(event)
         except Exception:
@@ -252,20 +252,25 @@ class PlanarBrush(bpy.types.Operator):
         return contains(self.region) and not any(
             contains(r) for r in self.area.regions if r.type != 'WINDOW')
 
+    def discard_stroke(self):
+        # Painting only updates the mask. The live mesh already contains
+        # exactly the previously released strokes.
+        self.painting = self.erase = False
+        self.last = None
+        self.weights.clear()
+        self.message = "Stroke discarded. Ready to paint"
+        self.status()
+        return {'RUNNING_MODAL'}
+
     def handle(self, event):
         key = event.type
         if key in {'MIDDLEMOUSE', 'TRACKPADPAN', 'TRACKPADZOOM', 'MOUSEROTATE', 'TRACKPADROTATE'} or (
                 key in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and not event.alt):
             return {'PASS_THROUGH'}
-        if key == 'RIGHTMOUSE' and self.painting:
-            self.painting = False
-            self.weights.clear()
-            self.status()
-            return {'RUNNING_MODAL'}
         if key == 'Z' and event.ctrl and event.value == 'PRESS':
             self.finish()
             return {'CANCELLED', 'PASS_THROUGH'}
-        if key in {'ESC','RIGHTMOUSE','WINDOW_DEACTIVATE','RET','NUMPAD_ENTER'} and event.value != 'RELEASE':
+        if key == 'WINDOW_DEACTIVATE' or (key in {'ESC','RIGHTMOUSE','RET','NUMPAD_ENTER'} and event.value == 'PRESS'):
             return self.finish()
         if key in {'LEFTMOUSE','MOUSEMOVE'}:
             xy = Vector((event.mouse_x-self.region.x, event.mouse_y-self.region.y))

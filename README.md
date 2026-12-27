@@ -457,7 +457,11 @@ and zoom using the usual viewport controls.
 | Ctrl+Z | Exit the brush and undo the last stroke |
 | Esc or right-click while idle | Exit the brush |
 
-The header shows local vertices, faces and directions as V, F and N.
+The status bar shows local vertices, faces and directions as V, F and N.
+Hidden geometry is excluded from painting, even on the same island.
+Clicking outside the viewport or switching tools ends the brush and keeps
+completed strokes. Right-click during painting to discard just that stroke
+and keep the brush ready.
 The brush follows connected faces near the hit point and stops at seams,
 sharp edges and material boundaries. The unpainted rim stays fixed.
 Noise falls off toward the cursor radius. Merging is restricted by angle

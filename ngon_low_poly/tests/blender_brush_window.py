@@ -82,8 +82,29 @@ def scenario():
         yield
         after = state()
         assert after[0] != before[0] and after[1] == before[1]
-        send('ESC')
+        send('LEFTMOUSE')
         yield
+        send('RIGHTMOUSE')
+        send('LEFTMOUSE','RELEASE')
+        send('RIGHTMOUSE','RELEASE')
+        yield
+        assert active() and state() == after
+        x = region.x + region.width//2 + 150
+        send('LEFTMOUSE', x=x)
+        send('LEFTMOUSE','RELEASE', x=x)
+        yield
+        second = state()
+        assert active() and second[0] != after[0] and second[1] == before[1]
+        with context():
+            bpy.ops.wm.tool_set_by_id(name='builtin.cursor')
+        yield
+        yield
+        assert not active() and state() == second
+        with context():
+            bpy.ops.wm.tool_set_by_id(name='builtin.select_box')
+            bpy.ops.ed.undo()
+        yield
+        assert state() == after
         with context():
             bpy.ops.ed.undo()
         yield
