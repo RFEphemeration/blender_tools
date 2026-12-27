@@ -324,5 +324,18 @@ for z in (0., .01):
     assert len(verts) == 5 and (z or len(panels[0].verts) == 5)
     bm.free()
 
+
+from ngon_low_poly.geometry.strategies import bridge_fit
+bm = rail()
+session = RotationSession(bm, bm.faces[0])
+for normal in [(0,0,1),(.05,0,1)]:
+    from ngon_low_poly.geometry.planes import Plane
+    verts, panels = bridge_fit(session, Plane.through(normal, (0,0,.12)))
+    assert len(panels) == 3
+    assert all(abs(v.co.y)<1e-6 for v in panels[1].verts)
+    assert panels[2].normal.dot(session.faces[2].normal)<.99999
+    session.delete(verts)
+bm.free()
+
 addon.unregister()
 print('Modeling checks passed')

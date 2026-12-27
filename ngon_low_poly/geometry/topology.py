@@ -228,6 +228,10 @@ def merge_region(bm, indices, active, average, strict=False, *, strategy="fixed"
     face = result[0]
     if strategy == "hinge":
         relax_rim(bm, face, target, partial=True, seed=seed)
+    elif strategy == "bridge":
+        for v in face.verts:
+            fixed = [plane(g) for g in v.link_faces if g != face and len(g.verts) > 3]
+            v.co = closest_intersection(v.co, [target, *fixed])
     elif strategy == "translate":
         from .merge_split import translate_panels
         translate_panels(face, target)

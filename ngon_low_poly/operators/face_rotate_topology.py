@@ -8,7 +8,7 @@ from .face_translate import TranslationDrag
 from .face_slide import FaceSlide
 from ..geometry.contacts import rim_contacts, follow_rim_contact
 from ..geometry.patch import CornerLayout, trim_options
-from ..geometry.strategies import solve_face
+from ..geometry.strategies import solve_face, bridge_fit
 from ..geometry.slide import clip_slide
 from .common import selected
 from .island_preview import TransformSession, IslandPreview, SlideSnap
@@ -116,6 +116,10 @@ class RotationSession(TransformSession):
                 return self.stage(trial)
             except ValueError:
                 continue
+        try:
+            return bridge_fit(self, target)
+        except ValueError:
+            pass
         # Find the last section using only supported solutions. Do not
         # overwrite a displayed coordinate preview during the search.
         self.coordinate_result = None

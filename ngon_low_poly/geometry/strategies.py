@@ -9,6 +9,22 @@ from .merge_split import rim_positions
 from .topology import activate_face, commit, merge_region
 
 
+def bridge_fit(session, target):
+    """Keep all intact n-gon supports and let triangular bridges articulate."""
+    face = session.faces[0]
+    near = {g for v in face.verts for g in v.link_faces if g != face}
+    if (session.warped or not any(len(g.verts)==3 for g in near)
+            or not any(len(g.verts)>3 for g in near)):
+        raise ValueError("No mixed bridge")
+    moves = local_face_moves(face, target, (), session.limit)
+    proposal = session.patch.propose(moves, fitted_cap=target)
+    if len(proposal.loops) != len(session.faces):
+        raise ValueError("Would split a supporting panel")
+    from .shelf import checked_shelf
+    checked_shelf(proposal.points, proposal.loops, proposal.supports)
+    return session.stage(proposal)
+
+
 def solve_face(session, target, distance):
     try:
         if distance is not None:
@@ -25,6 +41,11 @@ def solve_face(session, target, distance):
         narrow = distance is None and (isinstance(exc, NarrowPanel) or
                                        (getattr(session, "minimum", 0) and not session.solid
                                         and any(e.is_manifold and not e.is_convex for e in active.edges)))
+        if not crowded and distance is None and not session.solid:
+            try:
+                return bridge_fit(session, target)
+            except ValueError:
+                pass
         if not narrow and (session.solid or not (twisted or crowded or isinstance(exc, CornerFanError))):
             raise
         if crowded and not session.warped and not session.solid:
@@ -42,6 +63,11 @@ def solve_face(session, target, distance):
                     return session.rebuild_rotation(target, alternate=subset)
                 except ValueError:
                     continue
+        if crowded and distance is None:
+            try:
+                return bridge_fit(session, target)
+            except ValueError:
+                pass
         normal = Vector(target.normal)
         if normal.dot(active.normal) <= 0:
             raise
@@ -123,6 +149,8 @@ def merge_selection(bm, indices, active, average, strict, adaptive):
     twisted = any(warped(f) for f in neighbors)
     if not twisted or len(indices) == 2 or not adaptive:
         methods = ("translate", "relax", "partial", "hinge") if twisted else ("translate", "relax", "hinge")
+        if not twisted and any(len(g.verts) == 3 for g in neighbors):
+            methods = ("bridge", *methods)
         for method in methods:
             try:
                 return commit(bm, lambda m: edit(m, method), allow_existing_warp=twisted)
