@@ -151,6 +151,7 @@ class PlanePicker:
 
 
 class EdgeGrab(PlanePicker):
+    preview_repairs = False
     vertex = False
     grab_mode: bpy.props.EnumProperty(name="Grab Mode", options={'SKIP_SAVE'}, items=[
         ('PUSH', "Push/Pull", ""), ('SLIDE', "Slide", ""), ('FREE', "Free", "")])
@@ -245,6 +246,7 @@ class EdgeGrab(PlanePicker):
         self.grab_mode = mode
         self.weld = False
         self.limit_snapshot = None
+        self.slide_warning = ""
         self.capture_patch()
         if mode == 'PUSH':
             common = set.intersection(*(set(v.link_faces) for v in self.coords))
@@ -287,6 +289,8 @@ class EdgeGrab(PlanePicker):
                 endpoint = slide_endpoint(getattr(self, "vertex", False), self.factor)
                 label += "   Weld on confirm" if endpoint else "   Ctrl: snap"
             label += "   Alt: extend" if getattr(self, "vertex", False) else "   Alt: reselect rails"
+            if not getattr(self, "vertex", False):
+                label += "   P: full preview " + ("on" if EdgeGrab.preview_repairs else "off")
             return label + hint
         if getattr(self, "alt", False) and self.planes:
             return f"{self.plane_label()}   Release Alt to pick another face"
@@ -307,8 +311,10 @@ class EdgeGrab(PlanePicker):
 
     def patch_status(self, context):
         label = self.patch_readout()
-        if self.limit_snapshot is not None:
+        if self.limit_snapshot is not None and self.grab_mode == 'FREE':
             label = "Planar limit   " + label
+        if self.slide_warning:
+            label = self.slide_warning + "   " + label
         if self.number_text:
             label = gesture.number_header(self.number_text, label, self.patch_error)
         else:
@@ -342,6 +348,7 @@ class EdgeGrab(PlanePicker):
 
     def patch_preview(self, context, snap=False):
         replaced = self.reset_patch()
+        self.slide_warning = ""
         self.patch_error = ""
         self.weld = False
         try:
@@ -351,7 +358,19 @@ class EdgeGrab(PlanePicker):
             self.place_patch(context, snap and value is None, value)
         except ValueError as exc:
             self.patch_error = str(exc)
-        self.refresh_patch(context, replaced)
+        if (EdgeGrab.preview_repairs and self.grab_mode == 'SLIDE' and not self.vertex
+                and not self.patch_error and any(v.co != p for v,p in self.coords.items())):
+            self.reset_patch()
+            self.bm.normal_update()
+            self.limit_snapshot = self.bm.copy()
+            try:
+                self.apply_edit(self.bm)
+            except (ValueError, RuntimeError) as exc:
+                self.reset_patch()
+                self.patch_error = str(exc)
+            self.refresh(context)
+        else:
+            self.refresh_patch(context, replaced)
         self.patch_status(context)
 
     def place_patch(self, context, snap, value):
@@ -440,10 +459,13 @@ class EdgeGrab(PlanePicker):
     def slide_edges(self, context, snap):
         from .slide_paths import screen_rails, project_paths, snap_paths
         view = DragView(context)
-        held = None if self.alt else self.held_paths
-        paths = held or screen_rails(view, self.edges_selected, self.delta)
-        if self.delta.length_squared and (self.alt or not self.held_paths):
-            self.held_paths = paths
+        # Restoring a topology preview replaces BMesh elements, but preserves indices.
+        if self.held_paths and not self.alt:
+            paths = {self.bm.verts[i]: self.bm.verts[j] for i,j in self.held_paths}
+        else:
+            paths = screen_rails(view, self.edges_selected, self.delta)
+            if self.delta.length_squared:
+                self.held_paths = [(v.index,w.index) for v,w in paths.items()]
         factors = project_paths(view, paths, self.delta, extend=True)
         region = view.region
         cursor = self.last_mouse - view.size - Vector((getattr(region,'x',0),getattr(region,'y',0)))
@@ -526,7 +548,10 @@ class EdgeGrab(PlanePicker):
             count = sum(warped(f) for f in faces)
             if count:
                 detail = "1 connected face is" if count == 1 else f"{count} connected faces are"
-                self.report({'WARNING'}, f"{label} kept. {detail} non-planar")
+                if mode == 'SLIDE' and getattr(self, 'limit_snapshot', None) is not None:
+                    self.slide_warning = f"{detail} non-planar"
+                else:
+                    self.report({'WARNING'}, f"{label} kept. {detail} non-planar")
 
     def cancel(self, context):
         self.clear_highlight()
@@ -565,6 +590,11 @@ class EdgeGrab(PlanePicker):
         if event.type in gesture.CANCEL:
             self.cancel(context)
             return {'CANCELLED'}
+        if (self.grab_mode == 'SLIDE' and not self.vertex and event.type == 'P'
+                and gesture.pressed(event)):
+            EdgeGrab.preview_repairs = not EdgeGrab.preview_repairs
+            self.patch_preview(context, gesture.snap_held(event))
+            return {'RUNNING_MODAL'}
         if self.planes or self.grab_mode == 'SLIDE':
             if event.type in {'LEFT_ALT', 'RIGHT_ALT'}:
                 if self.planes:
@@ -601,6 +631,8 @@ class EdgeGrab(PlanePicker):
                 if self.limit_snapshot is not None:
                     self.limit_snapshot.free()
                     self.limit_snapshot = None
+                    if self.slide_warning:
+                        self.report({'WARNING'}, "Slide kept. " + self.slide_warning)
                     context.area.header_text_set(None)
                     return {'FINISHED'}
                 if all(v.co == p for v, p in self.coords.items()):

@@ -548,7 +548,18 @@ if available('two edge slide'):
             drag.modal(ctx, mouse(first,hit,first=='LEFT_CTRL'))
             drag.modal(ctx, mouse('MOUSEMOVE',hit,first=='LEFT_CTRL'))
             drag.modal(ctx, mouse('LEFT_CTRL' if first=='LEFT_ALT' else 'LEFT_ALT',hit,True))
-        assert drag.weld and (bm.verts[35].co-bm.verts[36].co).length < 1e-6
+        if first == 'CTRL_ONLY':
+            for enabled in (True, False, True):
+                drag.modal(ctx, mouse('P',hit,True))
+                assert not drag.patch_error, drag.patch_error
+                assert len(bm.verts) == len(original)-int(enabled)
+            drag.modal(ctx, mouse('MOUSEMOVE',start+Vector((0,.1,0))))
+            drag.modal(ctx, mouse('MOUSEMOVE',hit,True))
+            assert len(bm.verts) == len(original)-1 and drag.weld
+            preview = sorted(tuple(v.co) for v in bm.verts)
+            EdgeGrab.preview_repairs = False
+        else:
+            assert drag.weld and (bm.verts[35].co-bm.verts[36].co).length < 1e-6
         if first == 'LEFT_ALT':
             drag.modal(ctx, mouse('LEFT_CTRL',hit,False,'RELEASE'))
             assert not drag.weld and (bm.verts[35].co-bm.verts[36].co).length > 1e-5
@@ -560,6 +571,8 @@ if available('two edge slide'):
         assert not any(warped(f) for f in bm.faces)
         validate(bm,{})
         committed = sorted(tuple(v.co) for v in bm.verts)
+        if first == 'CTRL_ONLY':
+            assert preview == committed
         bm = read('two edge slide')
         assert ops.ngon_move_edge_topology(grab_mode='SLIDE', factor=drag.factor,
             extend=drag.extend, slide_data=drag.slide_data) == {'FINISHED'}

@@ -101,6 +101,10 @@ hold Alt before moving and drag away from the neighboring vertex.
 Confirm while holding Alt. The opposite endpoint still requires Ctrl
 to weld. A negative vertex factor extends the edge, including at -1.
 
+During edge slide, press **P** to preview the full result, including neighbor
+repairs, splits and welds. Press **P** again for a faster preview of just the
+sliding vertices. The setting starts off and lasts for the Blender session.
+
 For **single-edge G**, drag left or right to choose the rails. Drag through
 the starting position to extend along those same rails. For one or more
 edges, hold Alt to reselect rails and release to keep the new choice.
