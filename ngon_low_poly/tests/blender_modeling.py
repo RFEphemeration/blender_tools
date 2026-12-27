@@ -441,5 +441,42 @@ if available('locked edge'):
     assert len(bm.faces) == count
     assert ops.ngon_repair_island(seed=283, remove=104) == {'CANCELLED'}
 
+
+ops.reveal()
+ops.select_mode(type='FACE')
+wm = bpy.context.window_manager
+assert wm.ngon_face_resolution == 'AUTO'
+for mode in ('AUTO','FIXED','FLEX','FIT','PROJECT'):
+    wm.ngon_face_resolution = mode
+    for op, args in ((ops.ngon_translate_topology, dict(distance=.03)),
+                     (ops.ngon_rotate_topology, dict(angle=.05, axis=(0,1,0)))):
+        bpy.ops.object.mode_set(mode='OBJECT')
+        ops.primitive_cube_add()
+        bpy.ops.object.mode_set(mode='EDIT')
+        ops.select_all(action='DESELECT')
+        bm = mesh()
+        bm.faces.active = bm.faces[0]
+        bm.faces.active.select_set(True)
+        assert op(resolution=mode, **args) == {'FINISHED'}, (mode,args)
+        validate(mesh(), {})
+wm.ngon_face_resolution = 'AUTO'
+
+if available('lag spike with rotate and translate'):
+    bm = read('lag spike with rotate and translate')
+    face = bm.faces.active
+    for distance, mode, method in [(.02,'FIT','Fit neighbors'),(-.02,'PROJECT','Project and split')]:
+        for choice in ('AUTO',mode):
+            session = RotationSession(bm, face, choice)
+            verts, faces = session.translate(distance)
+            assert session.method == method
+            assert (len(faces) == len(session.faces)) == (mode == 'FIT')
+            session.delete(verts)
+        try:
+            RotationSession(bm, face, 'FIXED').translate(distance)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Fixed mode silently relaxed a support")
+
 addon.unregister()
 print('Modeling checks passed')

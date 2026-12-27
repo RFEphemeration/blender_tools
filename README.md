@@ -113,6 +113,27 @@ Backspace edits the value and clearing it restores mouse control.
 Typing overrides snapping. If the requested value exceeds travel,
 edit it or cancel. Enter cannot accept a shorter move by mistake.
 
+### Comparing single-face solutions
+
+With **Allow Topology Changes** enabled, choose **Face Resolution** in the
+Planar Modeling sidebar before a single-face G or R. After confirming,
+press F9 and change **Resolution** to compare the same operation. The sidebar
+sets the default for the next gesture. This setting leaves group transforms,
+Alt slides, edge and vertex tools, and merge unchanged.
+
+| Mode | What happens |
+| --- | --- |
+| Automatic | Use the first valid solution. The viewport header names the chosen method while dragging. |
+| Fixed Planes | Intersect the moving plane with existing supports. Corners can split or collapse and contacts can change which panels meet. No new shelves. |
+| Flexible Triangles | Keep n-gon planes fixed and let triangles change orientation. Keep the existing connectivity. |
+| Fit Neighbors | Solve for nearby vertex positions together. Neighboring panels can tilt or shift. |
+| Project and Split | Move each rim vertex by the shortest path to the target plane. Split neighboring panels where necessary to keep them planar. |
+
+Manual modes stop at a limit when their own constraints fail. The normal
+travel, winding, and minimum-width checks still apply. Automatic can also
+try alternate corner connections, release a subset of planes, or collapse
+a short edge. Only Automatic offers **Continue with Shelves** on G.
+
 When a supported slide reaches a limit on a closed, planar, nonconvex
 island, the adaptive move checks successive edge contacts in travel
 order. Neighboring faces can meet or separate while staying on their

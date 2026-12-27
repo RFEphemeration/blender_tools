@@ -9,12 +9,57 @@ from .merge_split import rim_positions
 from .topology import activate_face, merge_region
 
 
-def bridge_fit(session, target):
+FACE_RESOLUTIONS = (
+    ('AUTO', "Automatic", "Try plane intersections first, then local repairs and fallbacks"),
+    ('FIXED', "Fixed Planes", "Extend or trim surrounding planes, allowing corner splits and collapses"),
+    ('FLEX', "Flexible Triangles", "Slide rim vertices on fixed n-gons and let triangles hinge without adding faces"),
+    ('FIT', "Fit Neighbors", "Adjust nearby vertices together to fit the new plane and keep panels planar"),
+    ('PROJECT', "Project and Split", "Project the rim onto the target plane and split bent neighbors locally"),
+)
+
+
+def fit_neighbors(session, target):
+    active = session.faces[0]
+    normal = Vector(target.normal)
+    fitted, _ = rim_positions(session.bm, active, target)
+    travel = max(abs(normal.dot(v.co)-target.offset) for v in active.verts)
+    budget = min(session.limit, 2 * travel)
+    if any((p-v.co).length > budget for v,p in fitted.items()):
+        raise ValueError("Neighbor fit exceeds local travel")
+    moves = {v: p for v, p in fitted.items() if v.co != p}
+    if not moves:
+        raise ValueError("No valid neighbor movement")
+    session.method = 'Fit neighbors'
+    return session.stage(session.patch.propose(moves, fitted_cap=target))
+
+
+def project_rim(session, target):
+    normal = Vector(target.normal)
+    moves = {v: v.co + normal*(target.offset-normal.dot(v.co)) for v in session.faces[0].verts}
+    if any((point-v.co).length > session.limit for v, point in moves.items()):
+        raise ValueError("Projection exceeds local travel")
+    return moves
+
+
+def explicit_fit(session, target):
+    if Vector(target.normal).dot(session.faces[0].normal) <= 0:
+        raise ValueError("Would reverse the face")
+    if session.resolution == 'FIT':
+        return fit_neighbors(session, target)
+    if session.resolution == 'FLEX':
+        return bridge_fit(session, target, require_mixed=False)
+    if session.resolution == 'PROJECT':
+        session.method = 'Project and split'
+        return session.flex_patch(project_rim(session, target))
+    raise ValueError("Unknown face resolution")
+
+
+def bridge_fit(session, target, *, require_mixed=True):
     """Keep all intact n-gon supports and let triangular bridges articulate."""
     face = session.faces[0]
     near = {g for v in face.verts for g in v.link_faces if g != face}
-    if (session.warped or not any(len(g.verts)==3 for g in near)
-            or not any(len(g.verts)>3 for g in near)):
+    if session.warped or (require_mixed and (
+            not any(len(g.verts)==3 for g in near) or not any(len(g.verts)>3 for g in near))):
         raise ValueError("No mixed bridge")
     moves = local_face_moves(face, target, (), session.limit)
     proposal = session.patch.propose(moves, fitted_cap=target)
@@ -22,10 +67,13 @@ def bridge_fit(session, target):
         raise ValueError("Would split a supporting panel")
     from .shelf import checked_shelf
     checked_shelf(proposal.points, proposal.loops, proposal.supports)
+    session.method = 'Flexible triangles'
     return session.stage(proposal)
 
 
 def solve_face(session, target, distance, *, failure=None):
+    if session.resolution not in {'AUTO', 'FIXED'}:
+        return explicit_fit(session, target)
     try:
         if failure is not None:
             raise failure
@@ -43,7 +91,7 @@ def solve_face(session, target, distance, *, failure=None):
         narrow = distance is None and (isinstance(exc, NarrowPanel) or
                                        (getattr(session, "minimum", 0) and not session.solid
                                         and any(e.is_manifold and not e.is_convex for e in active.edges)))
-        if not crowded and distance is None and not session.solid:
+        if session.resolution == 'AUTO' and not crowded and distance is None and not session.solid:
             try:
                 return bridge_fit(session, target)
             except ValueError:
@@ -62,9 +110,12 @@ def solve_face(session, target, distance, *, failure=None):
         for size in range(1, min(1 if session.warped or distance is not None else 3, len(corners)) + 1):
             for subset in islice(combinations(corners, size), None if size == 1 else 8):
                 try:
+                    session.method = 'Alternate split'
                     return session.rebuild_rotation(target, alternate=subset)
                 except ValueError:
                     continue
+        if session.resolution == 'FIXED':
+            raise
         if crowded and distance is None:
             try:
                 return bridge_fit(session, target)
@@ -75,19 +126,14 @@ def solve_face(session, target, distance, *, failure=None):
             raise
         try:
             moves = local_face_moves(active, target, session.warped, session.limit)
+            session.method = 'Fit rim'
             return session.flex_patch(moves)
         except ValueError:
             # At crowded corners a stationary outer rim can invert a small
             # triangle. Fit the adjoining panels before cutting diagonals.
             if crowded and not session.warped and not session.solid:
                 try:
-                    fitted, _ = rim_positions(session.bm, active, target)
-                    travel = max(abs(normal.dot(v.co)-target.offset) for v in active.verts)
-                    budget = min(session.limit, 2 * travel)
-                    if all((p-v.co).length <= budget for v, p in fitted.items()):
-                        moves = {v: p for v, p in fitted.items() if v.co != p}
-                        if moves:
-                            return session.stage(session.patch.propose(moves, fitted_cap=target))
+                    return fit_neighbors(session, target)
                 except ValueError:
                     pass
             # Keep all other panel supports when only one or two of them
@@ -106,6 +152,7 @@ def solve_face(session, target, distance, *, failure=None):
                         candidates.append(trial)
                     for trial in sorted(candidates, key=lambda m: sum((v.co-p).length_squared for v,p in m.items()))[:4]:
                         try:
+                            session.method = 'Release planes'
                             return session.flex_patch(trial)
                         except ValueError:
                             continue
@@ -113,21 +160,22 @@ def solve_face(session, target, distance, *, failure=None):
                 try:
                     trial = partial_rim(active, target, session.warped, factor)
                     if all((point-v.co).length <= session.limit for v, point in trial.items()):
+                        session.method = 'Partial rim'
                         return session.flex_patch(trial)
                 except ValueError:
                     continue
             # Near-parallel supporting planes can send the corner far
             # beyond the next edge. Split only the newly bent panels
             # instead of insisting that those supports stay fixed.
-            moves = {v: v.co + normal*(target.offset-normal.dot(v.co)) for v in active.verts}
-            if any((point-v.co).length > session.limit for v, point in moves.items()):
-                raise
+            session.method = 'Project and split'
+            moves = project_rim(session, target)
             try:
                 return session.flex_patch(moves)
             except ValueError:
                 collapse = short_neighbors(active, moves, session.limit)
                 if not collapse:
                     raise
+                session.method = 'Project and collapse'
                 return session.flex_patch(moves, collapse)
 
 

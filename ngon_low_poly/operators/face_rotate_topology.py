@@ -8,7 +8,7 @@ from .face_translate import TranslationDrag
 from .face_slide import FaceSlide
 from ..geometry.contacts import rim_contacts, follow_rim_contact
 from ..geometry.patch import CornerLayout, trim_options
-from ..geometry.strategies import solve_face, bridge_fit
+from ..geometry.strategies import solve_face, bridge_fit, FACE_RESOLUTIONS
 from ..geometry.slide import clip_slide
 from .common import selected
 from .island_preview import TransformSession, IslandPreview, SlideSnap
@@ -21,7 +21,8 @@ from ..geometry.solid import ConvexSolid
 
 
 class RotationSession(TransformSession):
-    def __init__(self, bm, active):
+    def __init__(self, bm, active, resolution='AUTO'):
+        self.resolution = resolution
         super().__init__(bm, active)
         self.limit = rotation_limit(active)
         self.section_cache = {}
@@ -91,14 +92,18 @@ class RotationSession(TransformSession):
 
     def translate(self, distance, shelves=True):
         self.used_shelf = False
+        self.method = 'Fixed planes'
         active = self.faces[0]
         target = self.planes[active].translated(distance)
-        if not shelves or not self.closed or self.solid or self.warped or abs(distance) > self.limit:
+        if self.resolution not in {'AUTO', 'FIXED'}:
+            return self.generate(target, distance=distance)
+        if (not shelves and self.resolution == 'AUTO') or not self.closed or self.solid or self.warped or abs(distance) > self.limit:
             return self.generate(target, distance=distance)
         from ..geometry.shelf import retract, extend, local_shelves
         try:
             result = retract(self, distance)
             if result:
+                self.method = 'Retract shelf'
                 return result
         except ValueError:
             pass
@@ -114,9 +119,12 @@ class RotationSession(TransformSession):
         for trial in junctions(self.layout, self.supports, target):
             try:
                 self.check_travel(trial.points, self.limit, set(trial.loops[0]))
+                self.method = 'Split junction'
                 return self.stage(trial)
             except ValueError:
                 continue
+        if self.resolution == 'FIXED':
+            return solve_face(self, target, distance, failure=failure)
         try:
             return bridge_fit(self, target)
         except ValueError:
@@ -215,6 +223,7 @@ class RotationSession(TransformSession):
         return self.build(points, faces, target)
 
     def generate(self, target, distance=None):
+        self.method = 'Fixed planes'
         return solve_face(self, target, distance)
 
     def trim_neighbors(self, target, *, continue_split=True):
@@ -222,6 +231,7 @@ class RotationSession(TransformSession):
         # resolved after a second edit on the rebuilt island.
         if not self.trim_safe:
             raise ValueError("Existing edge is below the plane fitting tolerance")
+        self.method = 'Trim corner'
         trims = trim_options(self.faces[0], target, self.planes)
         if not trims:
             raise ValueError("No crowded corners to trim")
@@ -274,7 +284,34 @@ class RotationSession(TransformSession):
         return self.build(points, faces, target)
 
 
-class FaceRotateTopology(RegionRotation, IslandPreview, FaceRotationDrag, bpy.types.Operator):
+class FaceResolution:
+    resolution: bpy.props.EnumProperty(name="Resolution", items=FACE_RESOLUTIONS,
+                                       default='AUTO', options={'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        if hasattr(self, "properties") and not self.properties.is_property_set("resolution"):
+            self.resolution = context.window_manager.ngon_face_resolution
+        return super().invoke(context, event)
+
+    def draw(self, context):
+        super().draw(context)
+        if not self.group and getattr(self, 'rail_index', -1) < 0 and not getattr(self, 'plane_ids', ''):
+            self.layout.prop(self, "resolution")
+
+    def readout(self):
+        text = super().readout()
+        mode = getattr(self, 'resolution', 'AUTO')
+        if mode != 'AUTO' and not self.group and not getattr(self, 'alt', False):
+            return text + "   " + next(label for key, label, _ in FACE_RESOLUTIONS if key == mode)
+        session = getattr(self, 'session', None)
+        if (mode == 'AUTO' and session and not getattr(session, 'used_shelf', False)
+                and not self.group and not getattr(self, 'alt', False)
+                and getattr(self, self.amount_property, 0) and not getattr(self, 'error', '')):
+            return text + "   " + getattr(session, 'method', 'Fixed planes')
+        return text
+
+
+class FaceRotateTopology(FaceResolution, RegionRotation, IslandPreview, FaceRotationDrag, bpy.types.Operator):
     adaptive = True
     bl_idname = "mesh.ngon_rotate_topology"
     bl_label = "Rotate Face with Topology Changes"
@@ -286,7 +323,7 @@ class FaceRotateTopology(RegionRotation, IslandPreview, FaceRotationDrag, bpy.ty
             return
         self.bm, self.face = bm, face
         self.capture_geometry()
-        self.session = RotationSession(bm, face)
+        self.session = RotationSession(bm, face, getattr(self, 'resolution', 'AUTO'))
         self.session.commit(self.exact_rotation)
 
     def exact_rotation(self):
@@ -300,14 +337,14 @@ class FaceRotateTopology(RegionRotation, IslandPreview, FaceRotationDrag, bpy.ty
 
     def begin_drag(self, context):
         if not self.group:
-            self.session = RotationSession(self.bm, self.face)
+            self.session = RotationSession(self.bm, self.face, getattr(self, 'resolution', 'AUTO'))
         RotationDrag.begin_drag(self, context)
 
     def generate_preview(self):
         return self.session.generate(self.target(self.face))
 
 
-class AdaptiveTranslationDrag(FaceSlide, SlideSnap, IslandPreview, TranslationDrag):
+class AdaptiveTranslationDrag(FaceResolution, FaceSlide, SlideSnap, IslandPreview, TranslationDrag):
     adaptive = True
     hint = "Move left/right   Alt: adjacent edge or face   Ctrl: snap to vertex   "
 
@@ -317,12 +354,12 @@ class AdaptiveTranslationDrag(FaceSlide, SlideSnap, IslandPreview, TranslationDr
         text = super().readout()
         if getattr(self.session, 'used_shelf', False) and self.distance:
             return text + "   Shelf   S: compare without shelf"
-        if not getattr(self, 'shelves', True):
+        if getattr(self, 'resolution', 'AUTO') == 'AUTO' and not getattr(self, 'shelves', True):
             return text + "   S: enable shelves"
         return text
 
     def handle_motion(self, event):
-        if event.type == 'S' and gesture.pressed(event):
+        if event.type == 'S' and gesture.pressed(event) and getattr(self, 'resolution', 'AUTO') == 'AUTO':
             self.shelves = not getattr(self, 'shelves', True)
             self.showing_limit = None
             self.set_amount(self.pixels)
@@ -332,11 +369,11 @@ class AdaptiveTranslationDrag(FaceSlide, SlideSnap, IslandPreview, TranslationDr
     def apply_normal(self, bm):
         face, = selected(bm, 1)
         if self.distance:
-            session = RotationSession(bm, face)
+            session = RotationSession(bm, face, getattr(self, 'resolution', 'AUTO'))
             session.commit(session.translate, self.distance, getattr(self, 'shelves', True))
 
     def begin_drag(self, context):
-        self.session = RotationSession(self.bm, self.face)
+        self.session = RotationSession(self.bm, self.face, getattr(self, 'resolution', 'AUTO'))
         TranslationDrag.begin_drag(self, context)
         n, d = self.session.planes[self.face]
         solid = self.session.solid
@@ -350,7 +387,7 @@ class AdaptiveTranslationDrag(FaceSlide, SlideSnap, IslandPreview, TranslationDr
         self.contacts.extend((dot(n, p)-d, p) for p in rim_contacts(self.face, self.session.planes))
 
     def support_limit(self):
-        if getattr(self, 'snap_requested', False):
+        if getattr(self, 'resolution', 'AUTO') not in {'AUTO', 'FIXED'} or getattr(self, 'snap_requested', False):
             return None
         if self.outward > CONTACT and self.distance > self.outward + CONTACT:
             return self.outward - CONTACT

@@ -17,6 +17,7 @@ class NGON_PT_tools(bpy.types.Panel):
         layout.operator_context = 'INVOKE_DEFAULT'
         layout.prop(context.window_manager, "ngon_adaptive")
         if context.window_manager.ngon_adaptive:
+            layout.prop(context.window_manager, "ngon_face_resolution")
             layout.prop(context.window_manager, "ngon_min_width")
         suffix = "_topology" if context.window_manager.ngon_adaptive else ""
         for title, commands in (

@@ -50,7 +50,8 @@ class FaceSlide(PlanePicker):
                 return
         self.layout.prop(self, "distance")
         if self.adaptive and self.rail_index < 0 and not self.plane_ids:
-            self.layout.prop(self, "shelves")
+            if getattr(self, "resolution", "AUTO") == "AUTO":
+                self.layout.prop(self, "shelves")
 
     def invoke(self, context, event):
         self.mesh = context.edit_object.data
