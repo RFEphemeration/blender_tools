@@ -72,6 +72,25 @@ def validate_patch(edges, faces, previous, planar_indices=None):
                     raise ValueError("Self-crossing polygon")
 
 
+def check_swing(bm, face, positions):
+    """With one moving point the unnormalized normal varies linearly."""
+    a, b, c = face.verts
+    before = (positions[b]-positions[a]).cross(positions[c]-positions[a])
+    after = (b.co-a.co).cross(c.co-a.co)
+    delta = after-before
+    t = max(0., min(1., -before.dot(delta)/max(delta.length_squared, 1e-30)))
+    if (before+t*delta).length <= max(2*MIN_AREA, 1e-6*min(before.length, after.length)):
+        raise ValueError("Triangle collapses during slide")
+    if any(other.normal.dot(face.normal) < -.999999 for e in face.edges
+           for other in e.link_faces if other != face):
+        raise ValueError("Triangle folds onto neighbor")
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromBMesh(bm)
+    for i, j in tree.overlap(tree):
+        if i == face.index and set(face.verts).isdisjoint(bm.faces[j].verts):
+            raise ValueError("Triangle intersects another face")
+
+
 def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=False,
             target_normals=None):
     characteristic = len(bm.verts) - len(bm.edges) + len(bm.faces)
@@ -111,6 +130,12 @@ def checked(bm, edit, local=False, planar_indices=None, allow_existing_warp=Fals
         for f in faces & twisted:
             if tuple(f.verts) != boundaries[f]:
                 old.pop(f, None)
+    if len(changed) == 1:
+        for f in faces:
+            if (len(f.verts) == 3 and tuple(f.verts) == boundaries.get(f)
+                    and f in old and f.normal.dot(old[f]) <= 0):
+                check_swing(bm, f, positions)
+                old.pop(f)
     validate_patch({e for f in faces for e in f.edges}, faces, old, planar_indices)
 
 

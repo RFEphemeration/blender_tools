@@ -291,5 +291,26 @@ if available('BirchTree simplification wip'):
     assert ops.ngon_simplify(vertices_mode='RATIO', vertices_ratio=.5) == {'FINISHED'}
     assert outside == {tuple(v.co) for v in bm.verts if v.hide}
     assert sum(not v.hide for v in bm.verts) == 88
+
+def rail(z=1):
+    bm = bmesh.new()
+    verts = [bm.verts.new(p) for p in [(0,0,0),(4,0,0),(4,1,0),(1,1,0),(1,-1 if not z else 0,z),(4,-1 if not z else 0,z)]]
+    for ids in [(0,1,2,3),(1,0,4,5),(0,3,4)]:
+        bm.faces.new([verts[i] for i in ids])
+    index_mesh(bm)
+    verts[0].select_set(True)
+    return bm
+
+for z, factor, valid in [(1,.6,True),(0,.25,False),(0,.6,False),(1,1,False)]:
+    bm = rail(z)
+    try:
+        commit_grab(bm,'SLIDE',(1,0,0),factor,False,vertex=True,weld=False)
+        assert valid
+        assert bm.faces[2].normal.dot(Vector((1,-1,-1)).normalized()) < 0
+    except ValueError:
+        assert not valid
+        assert bm.verts[0].co.x == 0
+    bm.free()
+
 addon.unregister()
 print('Modeling checks passed')
