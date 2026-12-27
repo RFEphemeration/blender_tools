@@ -126,10 +126,24 @@ class RotationSession(TransformSession):
             try:
                 return solve_face(self, target, distance, failure=failure)
             except ValueError:
-                if (not continue_contacts or abs(distance) < PLANAR or
-                        not any(len(v.link_edges) > 3 for v in active.verts)):
+                if not continue_contacts or abs(distance) < PLANAR:
                     raise
-                return self.continue_translation(target, distance)
+                if any(len(v.link_edges) > 3 for v in active.verts):
+                    step = distance * .01
+                else:
+                    # Once a rim reaches a rail endpoint, subsequent contacts
+                    # must use the new adjacency. Retry once just past it.
+                    plane = self.planes[active]
+                    fractions = [(dot(plane.normal, e.other_vert(v).co) - plane.offset) / distance
+                                 for v in active.verts for e in v.link_edges if e not in active.edges]
+                    first = min((t for t in fractions if PLANAR < t*abs(distance)), default=1.)
+                    if first >= .95:
+                        raise
+                    step = distance * first * 1.05
+                try:
+                    return self.continue_translation(target, distance, step)
+                except ValueError:
+                    raise failure from None
         try:
             return bridge_fit(self, target)
         except ValueError:
@@ -196,14 +210,14 @@ class RotationSession(TransformSession):
                 continue
         return solve_face(self, target, distance, failure=failure)
 
-    def continue_translation(self, target, distance):
+    def continue_translation(self, target, distance, step):
         """Resolve the initial fan before crossing a second rim contact."""
         # Never replace or delete a displayed coordinate preview with a probe.
         self.coordinate_result = None
-        step = distance * .01
         verts, faces = self.translate(step, continue_contacts=False)
         try:
-            if 0 not in faces or len(verts) == len(self.verts):
+            if 0 not in faces or (len(verts) == len(self.verts) and
+                                  len(faces[0].verts) == len(self.faces[0].verts)):
                 raise ValueError("No new junction to continue through")
             continuation = RotationSession(self.bm, faces[0], 'FIXED')
             sources = {f: k for k, f in faces.items()}

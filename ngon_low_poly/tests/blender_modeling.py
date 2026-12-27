@@ -140,6 +140,20 @@ if available('make planar'):
     assert ops.ngon_make_planar(preserve=False) == {'FINISHED'}
     assert not any(warped(f) for f in bm.faces if f.select)
 
+if available('face translate limit'):
+    bm = read('face translate limit')
+    session = RotationSession(bm, bm.faces.active)
+    for distance in (-.055, -.07, -.08):
+        verts, panels = session.translate(distance)
+        assert len(panels) == len(session.faces)
+        for key, panel in panels.items():
+            support = session.supports[key]
+            offset = support.offset + (distance if key == 0 else 0.)
+            assert all(abs(Vector(support.normal).dot(v.co)-offset) < 1e-5 for v in panel.verts)
+        session.delete(verts)
+    assert ops.ngon_translate_topology(distance=-.08) == {'FINISHED'}
+    assert all(e.is_manifold for e in bm.edges if e.select)
+
 if available('constrained rotate and move'):
     bm = read('constrained rotate and move')
     session = RotationSession(bm, bm.faces.active)
