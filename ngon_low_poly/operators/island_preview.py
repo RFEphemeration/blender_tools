@@ -197,6 +197,7 @@ class TransformSession(IslandSession):
                 check_width(faces[key], self.minimum, previous)
 
     def stage(self, candidate):
+        candidate.absorb_slivers(self.minimum)
         verts, faces = super().stage(candidate)
         try:
             self.check_widths(faces, faces)

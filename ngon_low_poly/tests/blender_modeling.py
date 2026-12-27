@@ -312,5 +312,17 @@ for z, factor, valid in [(1,.6,True),(0,.25,False),(0,.6,False),(1,1,False)]:
         assert bm.verts[0].co.x == 0
     bm.free()
 
+
+from ngon_low_poly.geometry.replacement import Replacement
+for z in (0., .01):
+    repair = Replacement([(0,0,0),(1,0,0),(1,1,0),(0,1,0),(.5,-.001,z)],
+                         {0:[0,1,2,3], (0,1):[1,0,4]}, {0:None,(0,1):None}, {0,(0,1)})
+    repair.absorb_slivers(.02)
+    assert len(repair.loops) == (2 if z else 1)
+    bm = bmesh.new()
+    verts, panels = repair.build(bm, closed=False)
+    assert len(verts) == 5 and (z or len(panels[0].verts) == 5)
+    bm.free()
+
 addon.unregister()
 print('Modeling checks passed')

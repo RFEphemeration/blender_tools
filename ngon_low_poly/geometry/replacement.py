@@ -28,6 +28,39 @@ class Replacement:
     supports: dict
     check_faces: set
 
+    def absorb_slivers(self, minimum=0.):
+        """Remove only generated fragments, before area and width checks."""
+        from mathutils import Vector
+        from mathutils.geometry import normal
+        from .limits import CONTACT, MIN_AREA, PLANAR
+        from .panels import join
+        for key in list(self.loops):
+            if not isinstance(key, tuple) or len(self.loops[key]) != 3:
+                continue
+            tri = self.loops[key]
+            a,b,c = (Vector(self.points[i]) for i in tri)
+            cross = (b-a).cross(c-a)
+            length = max((b-a).length,(c-a).length,(c-b).length)
+            if not cross.length or (cross.length >= 2*MIN_AREA and
+                                    cross.length >= (minimum-CONTACT)*length):
+                continue
+            for other, ring in self.loops.items():
+                if key == other:
+                    continue
+                merged = join(list(ring), list(tri))
+                if not merged:
+                    continue
+                n = normal([Vector(self.points[i]) for i in ring])
+                if n.dot(cross.normalized()) < .999999:
+                    continue
+                if any(abs(n.dot(Vector(self.points[i])-a)) > PLANAR for i in merged):
+                    continue
+                self.loops[other] = merged
+                self.check_faces.add(other)
+                self.check_faces.discard(key)
+                del self.loops[key]
+                break
+
     def validate_face(self, idx, face):
         face.normal_update()
         expected = self.supports[idx]
