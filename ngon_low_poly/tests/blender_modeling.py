@@ -381,5 +381,32 @@ def seam_mesh(protected):
 seam_mesh(False)
 seam_mesh(True)
 
+
+if available('lag spike with rotate and translate'):
+    from types import SimpleNamespace as NS
+    from ngon_low_poly.operators.face_rotate_topology import FaceTranslateTopology
+    bm = read('lag spike with rotate and translate')
+    before = {v: v.co.copy() for v in bm.verts}
+    ctx = NS(edit_object=bpy.context.edit_object,
+             area=NS(type='VIEW_3D', tag_redraw=lambda:None, header_text_set=lambda text:None),
+             window_manager=NS(modal_handler_add=lambda tool:None))
+    tool = type('Tool', FaceTranslateTopology.__bases__[:-1], {})()
+
+    def event(key, distance=0):
+        return NS(type=key, value='PRESS', mouse_x=distance/getattr(tool,'units_per_pixel',1),
+                  mouse_y=0, ctrl=False, alt=False, shift=False)
+
+    assert tool.invoke(ctx,event('G')) == {'RUNNING_MODAL'}
+    tool.modal(ctx,event('MOUSEMOVE',-.05))
+    limit = tool.distance
+    assert tool.limited and -.05 < limit < -.04
+    tool.modal(ctx,event('MOUSEMOVE',-.06))
+    assert tool.limited and tool.distance == limit
+    tool.modal(ctx,event('MOUSEMOVE',-.02))
+    assert not tool.limited and abs(tool.distance+.02)<1e-6
+    tool.modal(ctx,event('S',-.02))
+    tool.modal(ctx,event('ESC',-.02))
+    assert len(bm.verts)==len(before) and all(v.co == p for v,p in before.items())
+
 addon.unregister()
 print('Modeling checks passed')

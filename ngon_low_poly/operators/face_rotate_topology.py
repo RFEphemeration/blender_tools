@@ -364,6 +364,34 @@ class AdaptiveTranslationDrag(FaceSlide, SlideSnap, IslandPreview, TranslationDr
                 return
             self.distance = requested
         super().resolve_amount()
+        cached = getattr(self, 'slide_bracket', None)
+        if (cached and not self.limited and self.distance*cached[1] > 0
+                and abs(self.distance) > abs(cached[1])):
+            self.slide_bracket = None
+
+    def find_limit(self, requested):
+        # The exact requested position has already failed, even if the
+        # cursor jumped past the previous bracket. Never cache mesh handles.
+        if (self.session.solid or self.number_text or getattr(self, 'snap_requested', False)
+                or not getattr(self, 'units_per_pixel', 0)):
+            return super().find_limit(requested)
+        key = (self.session, getattr(self, 'shelves', True), requested > 0)
+        cached = getattr(self, 'slide_bracket', None)
+        if cached and cached[0] == key and abs(requested) >= abs(cached[2]):
+            return cached[1]
+        valid, invalid = 0., requested
+        tolerance = min(PLANAR, .02*self.units_per_pixel)
+        for _ in range(24):
+            mid = (valid+invalid)*.5
+            if self.try_amount(mid):
+                valid = mid
+            else:
+                invalid = mid
+            if valid and abs(invalid-valid) < tolerance:
+                break
+        if valid:
+            self.slide_bracket = (key, valid, invalid)
+        return valid
 
     def generate_preview(self):
         return self.session.translate(self.distance, getattr(self, 'shelves', True))

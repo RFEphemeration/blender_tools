@@ -135,10 +135,13 @@ class PlaneDrag(MeshEdit):
         self.limited = not self.try_amount(requested)
         self.error = ""
         if self.limited:
-            valid = last_valid(requested, self.try_amount)
+            valid = self.find_limit(requested)
             self.try_amount(valid)
             if not valid:
                 self.error = "No valid movement in this direction"
+
+    def find_limit(self, requested):
+        return last_valid(requested, self.try_amount)
 
     def preview(self, context):
         self.resolve_amount()
