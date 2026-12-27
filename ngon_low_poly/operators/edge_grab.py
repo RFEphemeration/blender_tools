@@ -213,7 +213,7 @@ class EdgeGrab(PlanePicker):
             if len(selected) != 1 or not selected[0].link_faces:
                 self.report({'WARNING'}, "Select one surface vertex")
                 return {'CANCELLED'}
-        elif not edges or self.single_edge:
+        elif not edges or (self.single_edge and not getattr(self, 'planar_shortcut', False)):
             self.last_mouse = Vector((event.mouse_x, event.mouse_y))
             return super().invoke(context, event)
         try:
@@ -221,7 +221,8 @@ class EdgeGrab(PlanePicker):
         except ValueError as exc:
             self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
-        self.start_patch(context, event, 'PUSH')
+        slide = not self.vertex and getattr(self, 'planar_shortcut', False)
+        self.start_patch(context, event, 'SLIDE' if slide else 'PUSH')
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
@@ -268,7 +269,12 @@ class EdgeGrab(PlanePicker):
         scale_edges = vertices[0].link_edges if self.vertex else self.edges_selected
         self.units_per_pixel = sum(e.calc_length() for e in scale_edges)/len(scale_edges)/200
 
+    def next_mode(self):
+        order = ('PUSH', 'SLIDE', 'FREE') if getattr(self, 'vertex', False) else ('SLIDE', 'PUSH', 'FREE')
+        return order[(order.index(self.grab_mode) + 1) % len(order)]
+
     def patch_readout(self):
+        hint = "   G: " + {'FREE': 'free move', 'PUSH': 'push/pull', 'SLIDE': 'slide'}[EdgeGrab.next_mode(self)]
         if self.grab_mode == 'SLIDE':
             label = f"Slide {self.factor:+.1%}"
             if getattr(self, 'weld', False):
@@ -281,7 +287,7 @@ class EdgeGrab(PlanePicker):
                 endpoint = slide_endpoint(getattr(self, "vertex", False), self.factor)
                 label += "   Weld on confirm" if endpoint else "   Ctrl: snap"
             label += "   Alt: extend"
-            return label + "   G: free move"
+            return label + hint
         if getattr(self, "alt", False) and self.planes:
             return f"{self.plane_label()}   Release Alt to pick another face"
         if self.lock == 'D':
@@ -291,13 +297,13 @@ class EdgeGrab(PlanePicker):
         else:
             value = f"View {Vector(self.offset).length:.5g}"
         if self.grab_mode == 'FREE':
-            return f"Free move   {value}   X/Y/Z: local   G: push/pull"
+            return f"Free move   {value}   X/Y/Z: local" + hint
         label = f"Push/pull   {value}"
         if self.vertex and self.adaptive and not self.lock:
             label += "   Weld on confirm" if self.weld else "   Ctrl: snap vertex/edge"
         if self.planes:
             label += "   Alt: face under cursor"
-        return label + "   X/Y/Z: local   D: normal   G: slide"
+        return label + "   X/Y/Z: local   D: normal" + hint
 
     def patch_status(self, context):
         label = self.patch_readout()
@@ -541,7 +547,7 @@ class EdgeGrab(PlanePicker):
 
     def grab_modal(self, context, event):
         if event.type == 'G' and gesture.pressed(event):
-            mode = {'PUSH': 'SLIDE', 'SLIDE': 'FREE', 'FREE': 'PUSH'}[self.grab_mode]
+            mode = self.next_mode()
             self.cancel(context)
             if mode == 'PUSH' and self.single_edge:
                 self.patch = False

@@ -109,6 +109,13 @@ assert 'pivot' not in fields(RotationDrag.draw, use_center=True)
 assert 'pivot' in fields(RotationDrag.draw, use_center=False)
 drag = NS(grab_mode='SLIDE', factor=-.25, adaptive=True)
 assert '-25.0%' in EdgeGrab.patch_readout(drag)
+for drag.vertex, order in ((False, ('SLIDE','PUSH','FREE')), (True, ('PUSH','SLIDE','FREE'))):
+    drag.grab_mode = order[0]
+    for expected in (*order[1:], order[0]):
+        drag.grab_mode = EdgeGrab.next_mode(drag)
+        assert drag.grab_mode == expected
+drag.vertex, drag.grab_mode = False, 'SLIDE'
+assert 'G: push/pull' in EdgeGrab.patch_readout(drag)
 drag.factor = 1
 assert 'Weld on confirm' in EdgeGrab.patch_readout(drag)
 drag.grab_mode, drag.lock, drag.offset = 'FREE', 'Y', (0,-.75,0)

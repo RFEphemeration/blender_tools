@@ -163,7 +163,7 @@ class EdgeEdit:
 
 class MoveDrag(EdgeGrab, EdgeEdit, TranslationDrag):
     bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
-    hint = "Alt: face plane   G: slide   X/Y/Z: local axis   D: bisector   P: toggle parallel   "
+    hint = "Alt: face plane   G: free move   X/Y/Z: local axis   D: bisector   P: toggle parallel   "
     parallel: bpy.props.BoolProperty(name="Keep Face Normals", default=False)
     direction: bpy.props.EnumProperty(name="Direction", items=[
         ('D', "Bisector", "Between adjacent face normals"),

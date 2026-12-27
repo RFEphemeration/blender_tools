@@ -65,16 +65,16 @@ A blocked confirmation leaves the drag adjustable.
 ### Moving edges and vertices
 
 In Edge or Vertex Select mode, tap G to cycle through the three modes.
-A fourth G returns to push/pull without ending the drag. Each mode starts
+A fourth G returns to the first mode without ending the drag. Each mode starts
 at the current mouse position. Each switch discards the previous preview and starts from the original mesh.
 
-| Keys | Edge and vertex movement |
-| --- | --- |
-| G | Push/pull follows the mouse. With **Allow Topology Changes**, it can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl during an unlocked vertex drag to snap to a visible vertex or edge of the island. Endpoints take priority. A distant weld can collapse the connecting strip. |
-| GG | Point toward an incident edge to slide a vertex. For multiple edges, drag along the projected rails. Each corner follows the component of the drag along its rail. Hold Alt to extend and Ctrl+Alt to weld a collapsing edge at a true rail intersection. Ctrl alone snaps endpoints. Welding requires topology changes. |
-| GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
+| Edge | Vertex | Movement |
+| --- | --- | --- |
+| GG | G | Push/pull follows the mouse. With **Allow Topology Changes**, it can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl during an unlocked vertex drag to snap to a visible vertex or edge of the island. Endpoints take priority. A distant weld can collapse the connecting strip. |
+| G | GG | Point toward an incident edge to slide a vertex. For multiple edges, drag along the projected rails. Each corner follows the component of the drag along its rail. Hold Alt to extend and Ctrl+Alt to weld a collapsing edge at a true rail intersection. Ctrl alone snaps endpoints. Welding requires topology changes. |
+| GGG | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
 
-For **a vertex or an edge**, press G and then hold **Alt** to move parallel
+For push/pull, press **G** on a vertex or **GG** on an edge and then hold **Alt** to move parallel
 to the face under the pointer. Any visible face on the selected island can supply
 the direction, including a face that touches only one end of the edge or
 a separate piece of a split panel. To switch planes, release Alt,
@@ -101,13 +101,13 @@ hold Alt before moving and drag away from the neighboring vertex.
 Confirm while holding Alt. The opposite endpoint still requires Ctrl
 to weld. A negative vertex factor extends the edge, including at -1.
 
-For **single-edge GG**, drag left or right to choose the rails. Hold Alt and
+For **single-edge G**, drag left or right to choose the rails. Hold Alt and
 drag through the starting position to extend along those same rails.
 In F9, **Extend Rails** reverses travel along the chosen side. An edge
 extension is limited to one rail length and never welds at that limit.
 
-During G, GGG, face or edge rotation, or Cut and Slide, type a decimal
-value for an exact preview. In GG, type a slide factor such as .5 for
+During push/pull, free move, face or edge rotation, or Cut and Slide, type a decimal
+value for an exact preview. In slide mode, type a slide factor such as .5 for
 halfway. Point toward a rail for a vertex (-100 to 1). For edges, the sign
 chooses the side (-1 to 1). A slide to the neighbor welds with topology changes enabled.
 Distances use local mesh units and angles use degrees. For a dynamic

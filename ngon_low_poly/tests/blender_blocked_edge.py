@@ -32,17 +32,19 @@ def check(slide, pixels):
             'refresh_patch': lambda self, context, replaced: self.refresh(context),
             'report': lambda self, level, message: print(message)})()
         tool.bm = bm
-        tool.face = tool.reference_face(bm)
-        tool.capture_geometry()
-        tool.begin_drag(ctx)
-        tool.direction = 'D'
-        tool.last_mouse = Vector((0,0))
-        tool.grab_mode = 'PUSH'
-        tool.pixels = tool.last_x = tool.distance = 0
-        tool.offset = (0,0,0)
-        original = sorted(tuple(v.co) for v in bm.verts if v.select)
+        tool.single_edge = True
         if slide:
-            tool.modal(ctx, event('G'))
+            tool.start_patch(ctx, event('G'), 'SLIDE')
+        else:
+            tool.face = tool.reference_face(bm)
+            tool.capture_geometry()
+            tool.begin_drag(ctx)
+            tool.direction = 'D'
+            tool.last_mouse = Vector((0,0))
+            tool.grab_mode = 'PUSH'
+            tool.pixels = tool.last_x = tool.distance = 0
+            tool.offset = (0,0,0)
+        original = sorted(tuple(v.co) for v in bm.verts if v.select)
         tool.modal(ctx, event('MOUSEMOVE', pixels))
         preview = sorted(tuple(v.co) for v in bm.verts if v.select)
         assert len(preview) == 2 and preview != original
@@ -58,7 +60,7 @@ def check(slide, pixels):
         else:
             # The old fallback exposed 12 diagonals on this 25-face mesh.
             assert len(bm.faces) <= 33
-        print('GG' if slide else 'G', pixels, 'left click passed')
+        print('G' if slide else 'GG', pixels, 'left click passed')
     finally:
         bm.free()
 
