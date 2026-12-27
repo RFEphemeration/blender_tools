@@ -147,6 +147,7 @@ def validate_edit(bm, edit, planar_indices=None, *, allow_existing_warp=False, t
         index_mesh(trial)
         checked(trial, edit, local=True, planar_indices=planar_indices,
                 allow_existing_warp=allow_existing_warp, target_normals=target_normals)
+        return len(trial.faces)
     finally:
         trial.free()
 

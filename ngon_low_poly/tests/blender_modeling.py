@@ -337,5 +337,31 @@ for normal in [(0,0,1),(.05,0,1)]:
     session.delete(verts)
 bm.free()
 
+
+if available('test rock'):
+    for ids, winner in [((12,6),'ACTIVE'), ((13,3),'AVERAGE'),
+                        ((23,1),'AVERAGE')]:
+        counts = {}
+        for mode in ('ACTIVE','AVERAGE','AUTO'):
+            bm = read('test rock')
+            ops.select_all(action='DESELECT')
+            for idx in ids:
+                bm.faces[idx].select_set(True)
+            bm.faces.active = bm.faces[ids[0]]
+            result = ops.ngon_merge(**({} if mode=='AUTO' else {'mode':mode}))
+            counts[mode] = len(bm.faces) if result == {'FINISHED'} else float('inf')
+        assert counts['AUTO'] == counts[winner] < max(counts.values()), counts
+
+
+from ngon_low_poly.geometry.strategies import merge_selection
+bm = bmesh.new()
+a,b,c,d = [bm.verts.new(p) for p in [(0,0,0),(1,0,0),(1,1,0),(0,1,.2)]]
+bm.faces.new([a,b,c])
+bm.faces.new([a,c,d])
+index_mesh(bm)
+merge_selection(bm,[0,1],0,None,False,True)
+assert len(bm.faces)==1 and all(abs(v.co.z)<1e-6 for v in bm.verts)
+bm.free()
+
 addon.unregister()
 print('Modeling checks passed')

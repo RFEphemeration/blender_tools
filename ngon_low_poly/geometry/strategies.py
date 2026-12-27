@@ -6,7 +6,7 @@ from .constraints import local_face_moves, partial_rim, warped
 from .patch import CornerFanError
 from .limits import NarrowPanel
 from .merge_split import rim_positions
-from .topology import activate_face, commit, merge_region
+from .topology import activate_face, merge_region
 
 
 def bridge_fit(session, target):
@@ -130,6 +130,30 @@ def solve_face(session, target, distance):
 
 
 def merge_selection(bm, indices, active, average, strict, adaptive):
+    from .topology import index_mesh
+    choices = (False, True) if average is None and active in indices else (average is not False,)
+    candidates = []
+    for mode in choices:
+        try:
+            candidates.append(merge_trial(bm, indices, active, mode, strict, adaptive))
+        except ValueError:
+            if not candidates and mode == choices[-1]:
+                raise
+    # Stable minimum keeps the active plane on ties. Replay just the
+    # winning validated strategy, without repeating its fallback search.
+    _, apply = min(candidates, key=lambda item: item[0])
+    apply(bm)
+    index_mesh(bm)
+
+
+def merge_trial(bm, indices, active, average, strict, adaptive):
+    from .topology import validate_edit
+
+    def attempt(strategy="fixed", warped_ok=False):
+        def apply(mesh):
+            edit(mesh, strategy)
+        return validate_edit(bm, apply, allow_existing_warp=warped_ok), apply
+
     def edit(mesh, strategy="fixed"):
         region = [mesh.faces[i] for i in indices]
         positions = {v: v.co.copy() for f in region for v in f.verts}
@@ -140,7 +164,7 @@ def merge_selection(bm, indices, active, average, strict, adaptive):
         activate_face(mesh, face)
 
     try:
-        return commit(bm, edit)
+        return attempt()
     except ValueError:
         if strict:
             raise
@@ -153,19 +177,19 @@ def merge_selection(bm, indices, active, average, strict, adaptive):
             methods = ("bridge", *methods)
         for method in methods:
             try:
-                return commit(bm, lambda m: edit(m, method), allow_existing_warp=twisted)
+                return attempt(method, twisted)
             except ValueError:
                 continue
         if not adaptive:
             raise ValueError("Cannot merge without changing neighboring topology") from None
     if adaptive and len(indices) == 2:
         try:
-            return commit(bm, lambda m: edit(m, "collapse"), allow_existing_warp=True)
+            return attempt("collapse", True)
         except ValueError:
             pass
     if twisted:
-        return commit(bm, lambda m: edit(m, "warped"), allow_existing_warp=True)
-    commit(bm, lambda m: edit(m, "split"))
+        return attempt("warped", True)
+    return attempt("split")
 
 
 def solve_edge_move(drag):

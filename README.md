@@ -265,9 +265,12 @@ For example, moving the top of a tapered box upward should extend the sloping
 side edges and change the size of the top face. The side faces keep their
 original slopes.
 
-Merge removes interior edges and vertices in one operation. **Active Face**
+Merge removes interior edges and vertices in one operation. **Fewest Faces**
+tries both normal modes and counts all resulting faces, including neighboring
+splits. Ties favor the active plane. Without an active face it uses Average.
+**Active Face**
 uses the plane of the last selected face. **Average** gives each face normal
-equal weight and needs no active face. For two faces sharing one edge, the
+weight proportional to its area and needs no active face. For two faces sharing one edge, the
 plane passes through that edge. Larger selections use the mean position
 of the boundary vertices. A single polygon cannot represent holes,
 disconnected regions or a pinched boundary.
