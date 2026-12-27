@@ -143,14 +143,22 @@ if available('make planar'):
 if available('face translate limit'):
     bm = read('face translate limit')
     session = RotationSession(bm, bm.faces.active)
-    for distance in (-.055, -.07, -.08):
+    for distance in (-.055, -.07, -.08, .033, .035, .037, .04):
         verts, panels = session.translate(distance)
-        assert len(panels) == len(session.faces)
+        split = distance in (.033, .035)
+        assert len(panels) == len(session.faces) + int(split)
+        assert ((0, 1) in panels) == split
+        if distance > 0:
+            assert len(panels[0].verts) == 3
         for key, panel in panels.items():
-            support = session.supports[key]
-            offset = support.offset + (distance if key == 0 else 0.)
+            source = key[0] if isinstance(key, tuple) else key
+            support = session.supports[source]
+            offset = support.offset + (distance if source == 0 else 0.)
             assert all(abs(Vector(support.normal).dot(v.co)-offset) < 1e-5 for v in panel.verts)
         session.delete(verts)
+    assert ops.ngon_translate_topology(distance=.034) == {'FINISHED'}
+    assert sum(f.select for f in bm.faces) == 2
+    bm = read('face translate limit')
     assert ops.ngon_translate_topology(distance=-.08) == {'FINISHED'}
     assert all(e.is_manifold for e in bm.edges if e.select)
 

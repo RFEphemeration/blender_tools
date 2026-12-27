@@ -5,7 +5,7 @@ import bmesh
 from .face_rotate import RotationDrag, FaceRotationDrag, RegionRotation
 from .face_translate import TranslationDrag
 from .face_slide import FaceSlide
-from ..geometry.contacts import rim_contacts, follow_rim_contact
+from ..geometry.contacts import rim_contacts, follow_rim_contact, split_rim
 from ..geometry.patch import CornerLayout, trim_options
 from ..geometry.strategies import solve_face, bridge_fit
 from ..geometry.slide import clip_slide
@@ -87,7 +87,13 @@ class RotationSession(TransformSession):
         self.coordinate_result = verts, faces
         return self.coordinate_result
 
+    def select_result(self, faces):
+        super().select_result(faces)
+        if self.method == 'Split rim' and (0, 1) in faces:
+            faces[0, 1].select_set(True)
+
     used_shelf = False
+    method = 'Fixed planes'
 
     def translate(self, distance, shelves=True, *, continue_contacts=True):
         self.used_shelf = False
@@ -98,6 +104,15 @@ class RotationSession(TransformSession):
             return self.generate(target, distance=distance)
         if (not shelves and self.resolution == 'AUTO') or not self.closed or self.solid or self.warped or abs(distance) > self.limit:
             return self.generate(target, distance=distance)
+        if self.resolution == 'FIXED' and distance > 0:
+            for points, loops in split_rim(self.layout, self.supports, target):
+                try:
+                    self.check_travel(points, self.limit, set(loops[0]) | set(loops.get((0,1), ())))
+                    result = self.build(points, loops, target)
+                except ValueError:
+                    continue
+                self.method = 'Split rim'
+                return result
         from ..geometry.shelf import retract, extend, local_shelves
         try:
             result = retract(self, distance)

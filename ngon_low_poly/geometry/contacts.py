@@ -18,6 +18,89 @@ def contact_point(edge, active, planes):
     return Vector(closest_intersection(edge.verts[0].co, [planes[a], planes[b], planes[c]]))
 
 
+def split_rim(layout, supports, target):
+    """A reflex corner meets a nonincident edge, leaving two shrinking caps."""
+    face = layout.faces[0]
+    ring = layout.rings[0]
+    if len(ring) < 5 or any(len(v.link_faces) != 3 for v in face.verts):
+        return
+    sides = [layout.face_ids[next(f for f in loop.edge.link_faces if f != face)]
+             for loop in face.loops]
+    if len(set(sides)) != len(sides):
+        return
+    base = layout.points
+    n = Vector(target.normal)
+    travel = target.offset - supports[0].offset
+    if travel <= CONTACT:
+        return
+    reflex = [i for i, v in enumerate(ring)
+              if (Vector(base[v])-Vector(base[ring[i-1]])).cross(
+                  Vector(base[ring[(i+1)%len(ring)]])-Vector(base[v])).dot(n) < 0]
+    if not reflex:
+        return
+    points = base.copy()
+    try:
+        for i,v in enumerate(ring):
+            points[v] = closest_intersection(base[v], (target, supports[sides[i-1]], supports[sides[i]]))
+    except ValueError:
+        return
+    for i in reflex:
+        # Start the cycle at the corner. The hit edge must leave at least
+        # two original vertices on each side of the pinch.
+        cycle = ring[i:] + ring[:i]
+        panels = sides[i:] + sides[:i]
+        corner = cycle[0]
+        for j in range(2, len(cycle)-2):
+            wall = supports[panels[j]]
+            a,b = cycle[j:j+2]
+            start = Vector(base[corner])
+            delta = Vector(points[corner])-start
+            speed = Vector(wall.normal).dot(delta)
+            if abs(speed) < CONTACT:
+                continue
+            t = (wall.offset - Vector(wall.normal).dot(start))/speed
+            if not 0 < t < 1:
+                continue
+            hit = start + t*delta
+            ends = [Vector(base[k]).lerp(Vector(points[k]),t) for k in (a,b)]
+            if (hit-ends[0]).dot(hit-ends[1]) >= 0:
+                continue
+            trial = points.copy()
+            loops = {k:list(r) for k,r in layout.rings.items()}
+            x,y = len(trial),len(trial)+1
+            try:
+                trial[corner] = closest_intersection(hit, (wall,supports[panels[-1]],supports[panels[0]]))
+                for side in (panels[-1],panels[0]):
+                    trial.append(closest_intersection(hit, (wall,target,supports[side])))
+                for side,after,extra in ((panels[j],b,[x,corner,y]),
+                                         (panels[-1],corner,[x]), (panels[0],cycle[1],[y])):
+                    loop = loops[side]
+                    pos = loop.index(after)+1
+                    loop[pos:pos] = extra
+                loops[0] = list(cycle[1:j+1])+[y]
+                loops[0,1] = list(cycle[j+1:])+[x]
+                collapsed = {}
+                for key,side in ((0,panels[0]), ((0,1),panels[-1])):
+                    if len(loops[key]) != 3:
+                        continue
+                    u,v,w = loops[key]
+                    if (Vector(trial[v])-Vector(trial[u])).dot(Vector(base[v])-Vector(base[u])) > 0:
+                        continue
+                    # Past its apex a triangle can regain positive area
+                    # while all three of its edges run backwards.
+                    other = panels[cycle.index(u)]
+                    trial[u] = closest_intersection(base[u], (wall,supports[side],supports[other]))
+                    collapsed.update({v:u,w:u})
+                if collapsed:
+                    compact(trial, loops, collapsed)
+                if 0 not in loops and (0,1) in loops:
+                    loops[0] = loops.pop((0,1))
+                if 0 in loops:
+                    yield trial, loops
+            except ValueError:
+                continue
+
+
 def resolve_rim(faces, planes, target, groups, points, loops, secondary=None):
     """Exchange the shared plane pair on a verified crossing, in either direction."""
     active = faces[0]
