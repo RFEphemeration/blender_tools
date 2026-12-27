@@ -8,10 +8,14 @@ from ..simplification.normal_clustering import direction_count
 from ..simplification.reduction import independent_edges
 
 
+def paintable(face):
+    return not (face.hide or any(e.hide for e in face.edges) or any(v.hide for v in face.verts))
+
+
 def protected(v):
-    if not v.is_manifold or v.is_boundary:
+    if v.hide or not v.is_manifold or v.is_boundary:
         return True
-    if any(e.seam or not e.smooth for e in v.link_edges):
+    if any(e.hide or e.seam or not e.smooth for e in v.link_edges):
         return True
     return len({f.material_index for f in v.link_faces}) > 1
 
@@ -85,7 +89,7 @@ def merge_pass(bm, patch, mobile, limit, threshold):
 def sculpt(bm, weights, settings, variation):
     """Weights address original polygon indices. The caller owns the trial."""
     index_mesh(bm)
-    patch = {bm.faces[i] for i,w in weights.items() if w > 0}
+    patch = {bm.faces[i] for i,w in weights.items() if w > 0 and paintable(bm.faces[i])}
     if not patch:
         raise ValueError("Paint a surface first")
     outside = set(bm.faces)-patch

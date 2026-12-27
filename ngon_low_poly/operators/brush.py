@@ -5,8 +5,7 @@ import bmesh
 from bpy_extras import view3d_utils
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from .common import check_mesh
-from ..geometry.brush import sculpt
+from ..geometry.brush import paintable, sculpt
 from ..geometry.topology import index_mesh
 from ..geometry.transfer import replace_mesh
 
@@ -39,7 +38,7 @@ def footprint(f, center, radius, world, view_direction):
     normal_matrix = world.to_3x3().inverted_safe().transposed()
     while pending:
         current = pending.pop()
-        if current in seen:
+        if current in seen or not paintable(current):
             continue
         seen.add(current)
         direction = normal_matrix @ current.normal
@@ -111,10 +110,8 @@ class PlanarBrush(bpy.types.Operator):
     def invoke(self, context, event):
         self.mesh = context.edit_object.data
         self.live = bmesh.from_edit_mesh(self.mesh)
-        try:
-            check_mesh(self.mesh, self.live)
-        except ValueError as exc:
-            self.report({'WARNING'}, str(exc))
+        if self.mesh.shape_keys:
+            self.report({'WARNING'}, "Shape keys are unsupported")
             return {'CANCELLED'}
         self.settings = context.window_manager.ngon_brush
         self.region = next(r for r in context.area.regions if r.type == 'WINDOW')
@@ -136,10 +133,14 @@ class PlanarBrush(bpy.types.Operator):
     def capture(self):
         self.base = self.live.copy()
         index_mesh(self.base)
-        self.tree = BVHTree.FromBMesh(self.base)
+        # The BVH returns a dense polygon slot, not the original face index.
+        self.targets = [f for f in self.base.faces if paintable(f)]
+        self.tree = BVHTree.FromPolygons([v.co for v in self.base.verts],
+                                         [[v.index for v in f.verts] for f in self.targets])
         self.triangles = [[] for _ in self.base.faces]
         for tri in self.base.calc_loop_triangles():
-            self.triangles[tri[0].face.index].extend(self.world @ loop.vert.co for loop in tri)
+            if paintable(tri[0].face):
+                self.triangles[tri[0].face.index].extend(self.world @ loop.vert.co for loop in tri)
         self.weights = {}
 
     def status(self):
@@ -163,7 +164,7 @@ class PlanarBrush(bpy.types.Operator):
         side = view3d_utils.region_2d_to_location_3d(self.region, self.view,
                     (xy.x+self.settings.radius,xy.y), center)
         radius = max((side-center).length, 1e-8)
-        for i,w in footprint(self.base.faces[idx], center, radius, self.world, ray).items():
+        for i,w in footprint(self.targets[idx], center, radius, self.world, ray).items():
             if self.erase:
                 self.weights.pop(i, None)
             else:

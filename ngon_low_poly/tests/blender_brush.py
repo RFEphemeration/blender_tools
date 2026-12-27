@@ -69,5 +69,48 @@ for seed in range(11):
     assert all(e.is_manifold for e in bm.edges)
     bm.free()
 base.free()
+# A hidden foreground island and a connected hidden strip. Also exercise
+# independent hide bits without Blender's usual selection-mode flushing.
+from types import SimpleNamespace
+from ngon_low_poly.operators.brush import PlanarBrush
+from ngon_low_poly.geometry.transfer import replace_mesh
+
+
+def hidden(mesh):
+    return [sorted(tuple(sorted(tuple(v.co) for v in verts(item)))
+                   for item in seq if item.hide)
+            for seq, verts in ((mesh.verts, lambda v: [v]), (mesh.edges, lambda e: e.verts),
+                               (mesh.faces, lambda f: f.verts))]
+
+
+for facets in (False, True):
+    bm = bmesh.new()
+    bmesh.ops.create_grid(bm, x_segments=2, y_segments=2, size=2,
+                          matrix=Matrix.Translation((0,0,1)))
+    for element in [*bm.faces, *bm.edges, *bm.verts]:
+        element.hide = True
+    bmesh.ops.create_grid(bm, x_segments=14, y_segments=14, size=2)
+    for f in bm.faces:
+        if abs(f.calc_center_median().x) < .15:
+            f.hide = True
+    min(bm.edges, key=lambda e:(e.verts[0].co-Vector((-1,1,0))).length).hide = True
+    min(bm.verts, key=lambda v:(v.co-Vector((-1,-1,0))).length).hide = True
+    before = hidden(bm)
+    tool = SimpleNamespace(live=bm, world=Matrix.Identity(4))
+    PlanarBrush.capture(tool)
+    hit, _, slot, _ = tool.tree.ray_cast((-1.1,.1,3),(0,0,-1))
+    assert abs(hit.z) < 1e-6, hit
+    mask = footprint(tool.targets[slot], hit, 6, tool.world, Vector((0,0,-1)))
+    assert all(tool.base.faces[i].calc_center_median().x < 0 for i in mask)
+    assert all(not tool.triangles[f.index] for f in tool.base.faces if f not in tool.targets)
+    trial = tool.base.copy()
+    start,end = sculpt(trial, {f.index:1 for f in tool.base.faces}, settings, facets)
+    assert start != end and hidden(trial) == before
+    replace_mesh(bm,trial)
+    assert hidden(bm) == before
+    trial.free()
+    tool.base.free()
+    bm.free()
+
 addon.unregister()
 print('Brush tests passed')
