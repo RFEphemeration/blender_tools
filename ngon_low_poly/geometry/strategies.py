@@ -129,6 +129,39 @@ def solve_face(session, target, distance):
                 return session.flex_patch(moves, collapse)
 
 
+def clean_merge_rim(bm, face, candidates):
+    """Remove a former seam endpoint only when both panels share a straight rail."""
+    from .limits import CONTACT
+    import bmesh
+    # Don't discard per-corner data, weights or authored edge attributes.
+    for seq in (bm.verts, bm.edges, bm.loops):
+        for name in ('float','int','bool','string','float_vector','color','float_color',
+                     'uv','deform','shape','skin','crease','bevel_weight'):
+            layers = getattr(seq.layers, name, None)
+            if layers and any(not layer.name.startswith(('.select_', '.hide_')) for layer in layers.values()):
+                return face
+    for v in candidates:
+        if (not v.is_valid or v not in face.verts or v.hide or v in bm.select_history
+                or len(v.link_edges) != 2 or len(v.link_faces) != 2):
+            continue
+        if any(e.hide or e.seam or not e.smooth or not e.is_contiguous for e in v.link_edges):
+            continue
+        if any(g.hide or len(g.verts) <= 3 for g in v.link_faces):
+            continue
+        a,b = [e.other_vert(v) for e in v.link_edges]
+        if a.hide or b.hide or bm.edges.get((a,b)):
+            continue
+        x,y = a.co-v.co, b.co-v.co
+        if x.dot(y) >= 0 or x.cross(y).length > CONTACT*(x-y).length:
+            continue
+        remaining = set(face.verts)-{v}
+        bmesh.ops.dissolve_verts(bm, verts=[v], use_face_split=False)
+        face = next((g for g in a.link_faces if set(g.verts)==remaining), None)
+        if face is None:
+            raise ValueError("Dissolve lost the merged boundary")
+    return face
+
+
 def merge_selection(bm, indices, active, average, strict, adaptive):
     from .topology import index_mesh
     choices = (False, True) if average is None and active in indices else (average is not False,)
@@ -158,9 +191,12 @@ def merge_trial(bm, indices, active, average, strict, adaptive):
         region = [mesh.faces[i] for i in indices]
         positions = {v: v.co.copy() for f in region for v in f.verts}
         span = max(e.calc_length() for f in region for e in f.edges)
+        seams = {v for f in region for e in f.edges if len(e.link_faces) == 2
+                 and all(g in region for g in e.link_faces) for v in e.verts}
         face = merge_region(mesh, indices, active, average, strict, strategy=strategy)
         if any(v.is_valid and (v.co-p).length > 2*span for v,p in positions.items()):
             raise ValueError("Merge exceeds local corner travel")
+        face = clean_merge_rim(mesh, face, sorted((v for v in seams if v.is_valid), key=lambda v:v.index))
         activate_face(mesh, face)
 
     try:

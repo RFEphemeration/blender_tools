@@ -363,5 +363,23 @@ merge_selection(bm,[0,1],0,None,False,True)
 assert len(bm.faces)==1 and all(abs(v.co.z)<1e-6 for v in bm.verts)
 bm.free()
 
+
+def seam_mesh(protected):
+    bm = bmesh.new()
+    verts = [bm.verts.new(p) for p in [(0,0,0),(1,0,0),(2,0,0),(2,1,0),(1,1,0),(0,1,0),(0,0,-1),(2,0,-1)]]
+    for ring in ((0,1,4,5),(1,2,3,4),(2,1,0,6,7)):
+        bm.faces.new([verts[i] for i in ring])
+    index_mesh(bm)
+    if protected:
+        bm.edges.get((verts[0],verts[1])).seam = True
+    merge_selection(bm,[0,1],0,False,False,True)
+    assert len(bm.faces) == 2 and len(bm.verts) == (8 if protected else 7)
+    assert verts[4].is_valid and verts[1].is_valid == protected
+    validate(bm,{})
+    bm.free()
+
+seam_mesh(False)
+seam_mesh(True)
+
 addon.unregister()
 print('Modeling checks passed')
