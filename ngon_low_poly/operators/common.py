@@ -1,6 +1,7 @@
 import bmesh
 import bpy
 from . import gesture
+from .repair import offer_repair
 from ..geometry.limits import last_valid
 from ..geometry.topology import index_mesh
 from ..geometry.transfer import replace_mesh
@@ -27,7 +28,8 @@ class MeshEdit:
             check_mesh(self.mesh, self.live)
             self.prepare_preview(self.live)
         except ValueError as exc:
-            self.report({'WARNING'}, str(exc))
+            if not offer_repair(context, exc):
+                self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
         if (event.ctrl and not self.planar_shortcut) or context.area.type != 'VIEW_3D':
             return context.window_manager.invoke_props_dialog(self)
@@ -197,7 +199,8 @@ class MeshEdit:
             check_mesh(mesh, bm)
             self.apply_edit(bm)
         except (ValueError, RuntimeError) as exc:
-            self.report({'WARNING'}, str(exc))
+            if not offer_repair(context, exc):
+                self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
         bmesh.update_edit_mesh(mesh, loop_triangles=True, destructive=True)
         return {'FINISHED'}

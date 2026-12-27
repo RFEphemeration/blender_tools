@@ -416,7 +416,8 @@ if available('locked edge'):
             bm = read('locked edge')
             assert op(**args) == {'CANCELLED'}
             assert {v.index for v in bm.faces[104].verts} == {407,448,873}
-            bmesh.ops.delete(bm, geom=[bm.faces[104]], context='FACES')
+            assert ops.ngon_repair_island(seed=283, remove=103) == {'CANCELLED'}
+            assert ops.ngon_repair_island(seed=283, remove=104) == {'FINISHED'}
             index_mesh(bm)
             edge, = [e for e in bm.edges if e.select]
             original = [v.co.copy() for v in edge.verts]
@@ -424,6 +425,15 @@ if available('locked edge'):
             edge, = [e for e in bm.edges if e.select]
             assert all(e.is_manifold for e in bm.edges if not e.hide)
             assert any(min((v.co-p).length for p in original)>1e-5 for v in edge.verts)
+
+
+if available('locked edge'):
+    bm = read('locked edge')
+    count = len(bm.faces)
+    assert ops.ngon_repair_island(seed=283, remove=-1) == {'FINISHED'}
+    assert {e.index for e in bm.edges if e.select} == {710,1587,1597}
+    assert len(bm.faces) == count
+    assert ops.ngon_repair_island(seed=283, remove=104) == {'CANCELLED'}
 
 addon.unregister()
 print('Modeling checks passed')

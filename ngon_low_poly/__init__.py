@@ -10,6 +10,7 @@ bl_info = {
 
 def register():
     import bpy
+    from .operators.repair import RepairIsland
     from .operators.face_translate import FaceTranslate
     from .operators.face_rotate import FaceRotate
     from .operators.face_rotate_topology import FaceRotateTopology, FaceTranslateTopology
@@ -29,7 +30,7 @@ def register():
     from .ui import shortcuts, status
 
     global classes
-    classes = (FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
+    classes = (RepairIsland, FaceTranslate, FaceTranslateTopology, FaceRotate, FaceRotateTopology,
                EdgeMove, EdgeMoveTopology, EdgeRotate, EdgeRotateTopology, FaceMerge, TransferNormal, MakePlanar, ConnectCorners,
                DissolveVertex, DissolveEdge, SlideCut, VertexSlide,
                VertexMove, VertexMoveTopology,

@@ -2,6 +2,7 @@
 from math import radians
 import bmesh
 from . import gesture
+from .repair import offer_repair
 from .common import MeshEdit, selected, check_mesh, refresh_coordinates
 from ..geometry.constraints import affected_vertices, fit, warped, local_face_moves
 from ..geometry.limits import last_valid
@@ -70,7 +71,8 @@ class PlaneDrag(MeshEdit):
             check_mesh(self.mesh, self.bm)
             self.face = self.reference_face(self.bm)
         except ValueError as exc:
-            self.report({'WARNING'}, str(exc))
+            if not offer_repair(context, exc):
+                self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
 
         self.capture_geometry()
@@ -82,7 +84,8 @@ class PlaneDrag(MeshEdit):
         try:
             self.begin_drag(context)
         except ValueError as exc:
-            self.report({'WARNING'}, str(exc))
+            if not offer_repair(context, exc):
+                self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
         self.set_amount(0.0)
         self.mouse_amount = 0.0

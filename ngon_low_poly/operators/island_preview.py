@@ -5,6 +5,7 @@ import bmesh
 import bpy
 from mathutils.kdtree import KDTree
 from . import gesture
+from .repair import IslandProblem
 from ..geometry.topology import activate_face
 from ..geometry.contacts import SlideContacts
 from ..geometry.local_patch import LocalPatch
@@ -50,12 +51,12 @@ class IslandSession:
         self.edges = {e for f in self.faces for e in f.edges}
         overloaded = [e for e in self.edges if len(e.link_faces) > 2]
         if overloaded:
-            raise ValueError(f"{len(overloaded)} edges on this island have more than two faces. "
+            raise IslandProblem(active, f"{len(overloaded)} edges on this island have more than two faces. "
                              "Use Select Non-Manifold to locate them")
         if any(not v.is_manifold for v in self.verts):
-            raise ValueError("Selected island has a disconnected vertex fan")
+            raise IslandProblem(active, "Selected island has a disconnected vertex fan")
         if any(e.is_manifold and not e.is_contiguous for e in self.edges):
-            raise ValueError("Inconsistent winding on the selected island")
+            raise IslandProblem(active, "Inconsistent winding on the selected island")
         self.edge_sources = {}
         self.segment_sources = {}
         for edge in self.edges:
