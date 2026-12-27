@@ -25,8 +25,10 @@ def bridge_fit(session, target):
     return session.stage(proposal)
 
 
-def solve_face(session, target, distance):
+def solve_face(session, target, distance, *, failure=None):
     try:
+        if failure is not None:
+            raise failure
         if distance is not None:
             return session.rebuild_translation(target, distance)
         return session.rebuild_rotation(target)
@@ -48,7 +50,7 @@ def solve_face(session, target, distance):
                 pass
         if not narrow and (session.solid or not (twisted or crowded or isinstance(exc, CornerFanError))):
             raise
-        if crowded and not session.warped and not session.solid:
+        if failure is None and crowded and not session.warped and not session.solid:
             try:
                 return session.trim_neighbors(target)
             except ValueError:

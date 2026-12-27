@@ -24,6 +24,7 @@ class RotationSession(TransformSession):
     def __init__(self, bm, active):
         super().__init__(bm, active)
         self.limit = rotation_limit(active)
+        self.section_cache = {}
         # The trim retry rebuilds the entire island from its supporting planes.
         self.trim_safe = all(e.calc_length() >= PLANAR for e in self.edges)
         self.solid = None
@@ -103,8 +104,8 @@ class RotationSession(TransformSession):
             pass
         try:
             return self.rebuild_translation(target, distance)
-        except ValueError:
-            pass
+        except ValueError as exc:
+            failure = exc.with_traceback(None)
         try:
             return self.trim_neighbors(target)
         except ValueError:
@@ -125,8 +126,24 @@ class RotationSession(TransformSession):
         self.coordinate_result = None
         lo, hi = 0., distance
         sections = []
+        # Keep one search path, never live BMesh handles. Exact depths are
+        # relative to the unchanged start plane for this gesture.
+        previous, self.section_cache = self.section_cache, {}
         for _ in range(12):
             mid = (lo + hi) / 2
+            if not lo and not self.trim_safe:
+                # Anchor the initial failed probes to a common binary grid.
+                # Overlapping mouse requests then test the exact same planes.
+                from math import copysign, frexp, ldexp
+                mid = copysign(ldexp(.5, frexp(.75*abs(hi))[1]), hi)
+            if mid in previous:
+                sample = self.section_cache[mid] = previous[mid]
+                if sample is None:
+                    hi = mid
+                else:
+                    sections.append(sample)
+                    lo = mid
+                continue
             try:
                 section_plane = self.planes[active].translated(mid)
                 try:
@@ -134,12 +151,14 @@ class RotationSession(TransformSession):
                 except ValueError:
                     verts, faces = self.trim_neighbors(section_plane, continue_split=False)
             except ValueError:
+                self.section_cache[mid] = None
                 hi = mid
                 continue
             ids = {v: i for i, v in enumerate(verts)}
             sections.append((mid, [v.co.copy() for v in verts],
                              {k: [ids[v] for v in f.verts] for k, f in faces.items()}))
             self.delete(verts)
+            self.section_cache[mid] = sections[-1]
             lo = mid
         # A very thin shelf may fail the planarity test at float precision.
         # Retry nearby sections only, never jump back to the original rim.
@@ -162,7 +181,7 @@ class RotationSession(TransformSession):
                 return result
             except ValueError:
                 continue
-        return self.generate(target, distance=distance)
+        return solve_face(self, target, distance, failure=failure)
 
     def rebuild_translation(self, target, distance):
         active = self.faces[0]

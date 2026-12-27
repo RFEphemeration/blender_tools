@@ -267,8 +267,10 @@ def extend(points, rings, supports, offset, target):
 
 def build_shelf(points, rings, supports, target, adjacent, positions, walls, full=False):
     points = list(points)
-    loops = {k: list(ring) for k, ring in rings.items()}
-    planes = {k: supports[k[0] if isinstance(k, tuple) else k] for k in loops}
+    loops = rings.copy()
+    for k in set(adjacent):
+        loops[k] = list(rings[k])
+    planes = {}
     cap = loops[0]
     moved = {}
     for j, i in enumerate(cap):
@@ -295,8 +297,9 @@ def build_shelf(points, rings, supports, target, adjacent, positions, walls, ful
     # Reject collisions in the moving rim before building a whole-island BVH.
     # A surviving candidate still gets the full, unchanged intersection test.
     if len(loops) > 4*len(cap):
-        local = dict.fromkeys([0, *adjacent, *(k for k in loops if k not in rings)])
+        local = dict.fromkeys([*planes, *adjacent])
         check_overlaps(points, [loops[k] for k in local])
+    planes.update({k: supports[k[0] if isinstance(k, tuple) else k] for k in rings if k != 0})
     return checked_shelf(points, loops, planes)
 
 

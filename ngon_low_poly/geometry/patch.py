@@ -205,10 +205,18 @@ class CornerLayout:
         if secondary is not None:
             for v in secondary.verts:
                 moving.setdefault(v, secondary)
+        # Alternate diagonals change connectivity, not the original
+        # intersections. Share only within one immutable target sample.
+        if not alternate or getattr(self, '_sample', None) is not target:
+            self._sample, self._corners = target, {}
         for v, face in moving.items():
             support = target if face == active else planes[face]
             override = trims.get(v) if trims else None
-            corners = override or corner_points(v, face, support, planes)
+            corners = override or self._corners.get(v)
+            if not corners:
+                corners = corner_points(v, face, support, planes)
+                if secondary is None:
+                    self._corners[v] = corners
             if not override and v in alternate:
                 corners = alternate_split(v, active, target, planes, corners)
             # Keep the original point slot. Only new children need extra

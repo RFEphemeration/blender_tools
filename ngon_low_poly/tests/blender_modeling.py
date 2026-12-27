@@ -397,6 +397,12 @@ if available('lag spike with rotate and translate'):
                   mouse_y=0, ctrl=False, alt=False, shift=False)
 
     assert tool.invoke(ctx,event('G')) == {'RUNNING_MODAL'}
+    tool.modal(ctx,event('MOUSEMOVE',.025))
+    first = sorted(tuple(v.co) for v in tool.session.preview)
+    tool.modal(ctx,event('MOUSEMOVE',.03))
+    tool.modal(ctx,event('MOUSEMOVE',.025))
+    assert first == sorted(tuple(v.co) for v in tool.session.preview)
+    assert len(tool.session.section_cache) <= 12
     tool.modal(ctx,event('MOUSEMOVE',-.05))
     limit = tool.distance
     assert tool.limited and -.05 < limit < -.04
