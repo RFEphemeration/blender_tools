@@ -1,6 +1,7 @@
 """Additional edge grab modes. Each mode starts from the untouched selection."""
 from functools import lru_cache
 import bpy
+import json
 import bmesh
 from .projection import DragView, cursor_offset
 from mathutils import Vector
@@ -156,6 +157,7 @@ class EdgeGrab(PlanePicker):
     offset: bpy.props.FloatVectorProperty(name="Free Offset", subtype='TRANSLATION', options={'SKIP_SAVE'})
     factor: bpy.props.FloatProperty(name="Slide Factor", min=-1, max=1, options={'SKIP_SAVE'})
 
+    slide_data: bpy.props.StringProperty(options={'HIDDEN','SKIP_SAVE'})
     extend: bpy.props.BoolProperty(name="Extend Rails", options={'SKIP_SAVE'})
 
     def draw(self, context):
@@ -168,7 +170,7 @@ class EdgeGrab(PlanePicker):
             layout.prop(self, "factor")
             if self.vertex:
                 layout.prop(self, "offset", text="Slide Toward")
-            else:
+            elif not getattr(self, 'slide_data', ''):
                 layout.prop(self, "extend")
             return
         # Blender rebuilds the redo panel from registered operator properties.
@@ -226,11 +228,13 @@ class EdgeGrab(PlanePicker):
     def start_patch(self, context, event, mode):
         index_mesh(self.bm)
         self.number_text = ""
-        self.alt = False
+        self.alt = mode == 'SLIDE' and getattr(event, 'alt', False)
         self.plane_face = 'NONE'
         self.plane_ids = ''
         self.extend = False
         self.rail_side = None
+        self.paths = self.held_paths = None
+        self.slide_data = ''
         self.rail = None
         self.planes = []
         self.plane_index = 0
@@ -267,8 +271,12 @@ class EdgeGrab(PlanePicker):
     def patch_readout(self):
         if self.grab_mode == 'SLIDE':
             label = f"Slide {self.factor:+.1%}"
-            if getattr(self, 'extend', False):
+            if getattr(self, 'weld', False):
+                label += '   Weld on confirm'
+            elif getattr(self, 'extend', False):
                 label += "   Extending"
+            elif self.adaptive and getattr(self, 'slide_data', ''):
+                label += '   Ctrl: snap'
             elif self.adaptive:
                 endpoint = slide_endpoint(getattr(self, "vertex", False), self.factor)
                 label += "   Weld on confirm" if endpoint else "   Ctrl: snap"
@@ -392,7 +400,10 @@ class EdgeGrab(PlanePicker):
             self.factor = factor if value is None else value
             self.offset = other.co - v.co
             v.co = slide_position(v.co, other.co, self.factor)
+        elif self.grab_mode == 'SLIDE' and value is None and len(self.edges_selected) > 1:
+            self.slide_edges(context, snap)
         elif self.grab_mode == 'SLIDE':
+            self.slide_data = ''
             self.factor = max(-.9999, min(.9999, self.delta.x/gesture.SLIDE_PIXELS))
             if value is not None:
                 self.factor = value
@@ -418,6 +429,26 @@ class EdgeGrab(PlanePicker):
             self.distance = self.delta.x * self.units_per_pixel if value is None else value
             for v in self.coords:
                 v.co += self.directions[v] * self.distance
+
+    def slide_edges(self, context, snap):
+        from .slide_paths import screen_rails, project_paths, snap_paths
+        view = DragView(context)
+        held = self.held_paths if self.alt else None
+        paths = held or screen_rails(view, self.edges_selected, self.delta)
+        if self.alt and not self.held_paths:
+            self.held_paths = paths
+        self.paths = paths
+        factors = project_paths(view, paths, self.delta, self.alt)
+        region = view.region
+        cursor = self.last_mouse - view.size - Vector((getattr(region,'x',0),getattr(region,'y',0)))
+        self.weld = bool(snap and self.adaptive and snap_paths(
+            view, self.edges_selected, paths, factors, cursor, self.alt))
+        self.extend = any(t < 0 for t in factors.values())
+        self.factor = max(map(abs,factors.values()))
+        self.slide_data = json.dumps([self.factor, self.weld,
+                                     [(v.index, paths[v].index, t) for v,t in factors.items()]])
+        for v, t in factors.items():
+            v.co = slide_position(v.co, paths[v].co, t)
 
     def offer_free_limit(self, context):
         # A rejected endpoint must not silently commit a different move.
@@ -467,8 +498,21 @@ class EdgeGrab(PlanePicker):
                     self.distance = Vector(self.offset).length
                 return super().apply_edit(bm)
         amount = self.factor if mode == 'SLIDE' else self.distance
-        if not commit_grab(bm, mode, self.offset, amount, self.adaptive,
-                           vertex=self.vertex, weld=getattr(self, 'weld', False),
+        positions = None
+        weld = getattr(self, 'weld', False)
+        if mode == 'SLIDE' and not self.vertex and getattr(self, 'slide_data', ''):
+            scale, snapped, paths = json.loads(self.slide_data)
+            selected = {v.index for e in bm.edges if e.select for v in e.verts}
+            if ({i for i,j,t in paths} != selected or any(
+                    not 0 <= j < len(bm.verts) or not bm.edges.get((bm.verts[i],bm.verts[j]))
+                    for i,j,t in paths)):
+                raise ValueError("Slide rails have changed")
+            ratio = self.factor/scale if scale else 0.
+            positions = {i:slide_position(bm.verts[i].co, bm.verts[j].co, t*ratio)
+                         for i,j,t in paths}
+            weld = snapped and abs(ratio-1.) < 1e-6
+        if not commit_grab(bm, mode, self.offset, amount, self.adaptive, positions=positions,
+                           vertex=self.vertex, weld=weld,
                            minimum=self.minimum_width(),
                            extend=mode == 'SLIDE' and not self.vertex and getattr(self, 'extend', False)):
             label = "Slide" if mode == 'SLIDE' else "Free move"
@@ -521,6 +565,7 @@ class EdgeGrab(PlanePicker):
                     self.pick_plane(context, event)
                 else:
                     self.alt = event.value == 'PRESS'
+                    self.held_paths = self.paths if self.alt else None
                     self.rail_side = self.factor > 0 if self.alt and self.factor else None
                 self.patch_preview(context, gesture.snap_held(event))
                 return {'RUNNING_MODAL'}

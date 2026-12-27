@@ -90,7 +90,7 @@ def weld_selection(bm, destinations, edges=()):
         a, b = (destinations[v] for v in edge.verts)
         if a != b:
             pairs.append((a, b))
-    bmesh.ops.weld_verts(bm, targetmap=destinations)
+    bmesh.ops.weld_verts(bm, targetmap={v:w for v,w in destinations.items() if v != w})
     index_mesh(bm)
     bm.select_history.clear()
     # BMesh can propagate selection onto adjacent edges during a weld.
@@ -142,7 +142,25 @@ def patch_move(bm, mode, offset, amount, adaptive, *, repair="fit", vertex=False
               not (mode == 'SLIDE' and not extend and slide_endpoint(vertex, amount)) else None)
     twisted = {f for f in source or () if warped(f)}
     destinations = None
-    if mode == 'SLIDE':
+    if mode == 'SLIDE' and positions is not None:
+        for v in verts:
+            v.co = positions[v.index]
+        if weld and adaptive:
+            # Resolve endpoint and edge-collapse contacts only on chosen rails.
+            mapping = {v:v for v in verts}
+            for v in verts:
+                for edge in v.link_edges:
+                    w = edge.other_vert(v)
+                    if not w.hide and edge.calc_length() < CONTACT and (w not in verts or edge in edges):
+                        if w not in verts or w.index < mapping[v].index:
+                            mapping[v] = w
+            for v in mapping:
+                while mapping.get(mapping[v], mapping[v]) != mapping[v]:
+                    mapping[v] = mapping[mapping[v]]
+            if any(v != w for v,w in mapping.items()):
+                destinations = mapping
+                source = None
+    elif mode == 'SLIDE':
         if vertex:
             v, = verts
             if not v.link_edges:

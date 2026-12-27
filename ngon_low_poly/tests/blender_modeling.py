@@ -513,5 +513,53 @@ if available('lag spike with rotate and translate'):
         else:
             raise AssertionError("Fixed mode silently relaxed a support")
 
+
+if available('two edge slide'):
+    from types import SimpleNamespace as NS
+    from mathutils import Matrix
+    from mathutils.geometry import intersect_line_line
+    from ngon_low_poly.operators.edge_grab import EdgeGrab
+    from ngon_low_poly.operators.projection import DragView
+
+    for first in ('LEFT_ALT', 'LEFT_CTRL'):
+        bm = read('two edge slide')
+        ctx = NS(edit_object=bpy.context.edit_object,
+                 area=NS(tag_redraw=lambda:None, header_text_set=lambda text:None),
+                 region=NS(type='WINDOW', width=800, height=800, x=0, y=0),
+                 region_data=NS(perspective_matrix=Matrix.Diagonal((.4,.4,.4,1))))
+        view = DragView(ctx)
+        def mouse(key, co, ctrl=False, value='PRESS'):
+            x,y = view.project(co)[0]+view.size
+            return NS(type=key, value=value, mouse_x=x, mouse_y=y, ctrl=ctrl, shift=False)
+        start = bm.verts[36].co.copy()
+        hit, other = intersect_line_line(*(bm.verts[i].co for i in (36,37,35,34)))
+        assert (hit-other).length < 1e-6
+        original = {v:v.co.copy() for v in bm.verts}
+        drag = EdgeGrab()
+        drag.bm, drag.mesh, drag.adaptive = bm, ctx.edit_object.data, True
+        drag.start_patch(ctx, mouse('G',start), 'SLIDE')
+        drag.modal(ctx, mouse('MOUSEMOVE',start+Vector((0,.1,0))))
+        assert not drag.patch_error and any(v.co != co for v,co in original.items())
+        drag.modal(ctx, mouse(first,hit,first=='LEFT_CTRL'))
+        drag.modal(ctx, mouse('MOUSEMOVE',hit,first=='LEFT_CTRL'))
+        drag.modal(ctx, mouse('LEFT_CTRL' if first=='LEFT_ALT' else 'LEFT_ALT',hit,True))
+        assert drag.weld and (bm.verts[35].co-bm.verts[36].co).length < 1e-6
+        if first == 'LEFT_ALT':
+            drag.modal(ctx, mouse('LEFT_CTRL',hit,False,'RELEASE'))
+            assert not drag.weld and (bm.verts[35].co-bm.verts[36].co).length > 1e-5
+            assert drag.modal(ctx,mouse('ESC',hit)) == {'CANCELLED'}
+            assert all(v.co == p for v,p in original.items())
+            continue
+        assert drag.modal(ctx,mouse('LEFTMOUSE',hit,True)) == {'FINISHED'}
+        assert len(bm.verts)==len(original)-1 and sum(e.select for e in bm.edges)==1
+        assert not any(warped(f) for f in bm.faces)
+        validate(bm,{})
+        committed = sorted(tuple(v.co) for v in bm.verts)
+        bm = read('two edge slide')
+        assert ops.ngon_move_edge_topology(grab_mode='SLIDE', factor=drag.factor,
+            extend=drag.extend, slide_data=drag.slide_data) == {'FINISHED'}
+        assert len(bm.verts)==len(committed)
+        assert all((Vector(p)-Vector(q)).length<1e-6
+                   for p,q in zip(committed,sorted(tuple(v.co) for v in bm.verts)))
 addon.unregister()
 print('Modeling checks passed')

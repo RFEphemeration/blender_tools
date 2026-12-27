@@ -70,7 +70,7 @@ at the current mouse position. Each switch discards the previous preview and sta
 | Keys | Edge and vertex movement |
 | --- | --- |
 | G | With **Allow Topology Changes**, push/pull follows the mouse and can split bent faces. X, Y or Z locks to a local axis. D toggles normal motion (the bisector for one edge). Hold Ctrl during an unlocked vertex drag to snap to a visible vertex or edge of the island. Endpoints take priority. A distant weld can collapse the connecting strip. |
-| GG | Point toward an incident edge to slide a vertex. Slide a non-branching chain along neighboring edges. Drag left or right to choose a side. Hold Ctrl near the endpoint with topology changes enabled to weld on confirmation. |
+| GG | Point toward an incident edge to slide a vertex. For multiple edges, drag along the projected rails. Each corner follows the component of the drag along its rail. Hold Alt to extend and Ctrl+Alt to weld a collapsing edge at a true rail intersection. Ctrl alone snaps endpoints. Welding requires topology changes. |
 | GGG | Move freely in the view plane. X, Y or Z restrict movement to a local axis. Press the same axis again to release it. |
 
 For **a vertex or an edge**, press G and then hold **Alt** to move parallel
