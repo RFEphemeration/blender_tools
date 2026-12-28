@@ -47,7 +47,9 @@ function draw(canvas, mesh, state, scale, options, active) {
   }
   const image=ctx.getImageData(0,0,w,h), rgba=image.data
   const depth=new Float32Array(w*h).fill(-Infinity)
-  for(const tri of mesh.triangles) {
+  const palette={invalid:[255,65,68],overlap:[220,88,255],sliver:[255,186,32],warp:[55,177,235],contact:[105,182,163]}
+  for(const [t,tri] of mesh.triangles.entries()) {
+    const tint=options.warn && palette[mesh.issues.colors[t]]
     const [a,b,c]=tri.map(i=>points[i])
     const x1=b[0]-a[0], y1=b[1]-a[1], z1=b[2]-a[2]
     const x2=c[0]-a[0], y2=c[1]-a[1], z2=c[2]-a[2]
@@ -57,6 +59,7 @@ function draw(canvas, mesh, state, scale, options, active) {
     const length=Math.sqrt(nx*nx+ny*ny+det*det)
     const light=(-.38*nx-.72*ny+.58*det)*Math.sign(det)/length
     const shade=94+90*Math.max(0,light)+32*Math.abs(det)/length+15*light
+    const color=tint?tint.map(c=>c*(.6+shade/450)):[shade,shade+3,shade+7]
     const left=Math.max(0,Math.ceil(Math.min(a[0],b[0],c[0])))
     const right=Math.min(w-1,Math.floor(Math.max(a[0],b[0],c[0])))
     const top=Math.max(0,Math.ceil(Math.min(a[1],b[1],c[1])))
@@ -68,7 +71,7 @@ function draw(canvas, mesh, state, scale, options, active) {
       const z=a[2]+u*z1+v*z2, i=y*w+x
       if(depth[i]>=z)continue
       depth[i]=z
-      rgba[4*i]=shade;rgba[4*i+1]=shade+3;rgba[4*i+2]=shade+7
+      rgba[4*i]=color[0];rgba[4*i+1]=color[1];rgba[4*i+2]=color[2]
     }
   }
   ctx.putImageData(image,0,0)
@@ -77,9 +80,11 @@ function draw(canvas, mesh, state, scale, options, active) {
     return x>=0 && x<w && y>=0 && y<h && (depth[i]<=z+ratio*.8 ||
       depth[i-1]<=z || depth[i+1]<=z || depth[i-w]<=z || depth[i+w]<=z)
   }
-  if(options.edges){
+  for(const marked of [false,true]){
+    if(marked?!options.warn:!options.edges)continue
     ctx.lineWidth=ratio*.83;ctx.strokeStyle='#111418ea';ctx.beginPath()
-    for(const [i,j] of mesh.edges) {
+    if(marked){ctx.strokeStyle='#ff5055';ctx.lineWidth=ratio*2}
+    for(const [i,j] of marked?mesh.issues.edges:mesh.edges) {
       const a=points[i], b=points[j], dx=b[0]-a[0], dy=b[1]-a[1]
       const n=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/ratio))
       let start=-1
@@ -93,6 +98,13 @@ function draw(canvas, mesh, state, scale, options, active) {
       }
     }
     ctx.stroke()
+  }
+  if(options.warn){
+    ctx.fillStyle='#ff5055'
+    for(const i of mesh.issues.verts){
+      const [x,y,z]=points[i]
+      if(visible(x,y,z))ctx.fillRect(x-3*ratio,y-3*ratio,6*ratio,6*ratio)
+    }
   }
   if(options.dots){
     ctx.fillStyle='#090b0d';ctx.beginPath()

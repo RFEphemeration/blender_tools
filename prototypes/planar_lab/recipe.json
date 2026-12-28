@@ -129,5 +129,15 @@
     ""
    ]
   ]
+ ],
+ [
+  "Clean geometry", true,
+  [
+   ["merge","Merge distance",0.01,0,2,0.01,"%"],
+   ["short","Minimum edge",1,0,10,0.1,"%"],
+   ["width","Triangle width",2,0,15,0.1,"%"],
+   ["straight","Collinearity",0.1,0,5,0.1,"°"],
+   ["repair","Repair crossings",1,0,1,1,""]
+  ]
  ]
 ]

@@ -13,3 +13,9 @@ Use small batches of static visible meshes. Inspect exported copies for warped f
 Run `python prototypes/planar_lab/test_lab.py` with Blender on PATH or pass the executable as the first argument.
 
 Use **Add step** to append a stage. Drag its number or use the arrows to reorder. Duplicate copies the settings independently. Remove deletes that step. Reset restores the starting recipe, including Limited dissolve at 12.9 degrees, Make planar, then a second Limited dissolve at 0.1 degrees. The ZIP recipe stores the ordered steps, including disabled ones. Up to 24 steps are supported.
+
+Clean geometry runs after Decimate and again after the fine dissolve. Distances use percentages of median surface edge length in object space. Each pass strips wires and isolated points. Up to three refinement passes try welding nearby points within connected components, collapsing short edges, absorbing flat slivers, dissolving degenerate geometry and removing straight degree-two vertices. Risky passes can be skipped. Repair crossings only rebuilds simple isolated crossed polygons. Shared shell crossings remain for inspection.
+
+Issues colors each face by its highest priority finding. Red marks invalid faces, open or inconsistent edges and problem vertices. Purple marks possible within-piece intersections, yellow narrow triangle faces, blue warping and green contacts between pieces. The overlay uses the combined world-space median and last enabled width. These are diagnostics, not proof of validity. Adjacent faces sharing vertices are excluded from overlap tests. Review intentional wire geometry, UVs and material boundaries before using results.
+
+Run `blender -b --factory-startup --python-exit-code 1 --python prototypes/planar_lab/test_cleanup.py` for cleanup cases.

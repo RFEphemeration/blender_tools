@@ -23,7 +23,7 @@ function button(parent,k,title,fn,show=false){
  b.innerHTML=icon(k);if(show)el('span',b,'',title)
  b.onclick=fn;return b
 }
-const options={edges:true,dots:true,grid:true,linked:true}
+const options={edges:true,dots:true,grid:true,linked:true,warn:false}
 let stages,recipe,shown='',busy=false,pending=false,views=[],focused=null,runId='',version=''
 const status=$('#status')
 function updateStatus(msg){
@@ -40,14 +40,15 @@ function updateStatus(msg){
 function refresh(){
  for(const v of views)if(v)v.refresh()
 }
-for(const [k,name] of Object.entries({edges:'Edges',dots:'Vertices',grid:'Grid',linked:'Link views'})){
+for(const [k,name] of Object.entries({edges:'Edges',dots:'Vertices',grid:'Grid',linked:'Link views',warn:'Issues'})){
  const b=button($('#tools'),k,name,()=>{
   options[k]=!options[k]
+  if(k==='warn')$('main').classList.toggle('issues',options.warn)
   b.classList.toggle('on',options[k]);b.setAttribute('aria-pressed',options[k])
   if(k==='linked'&&options.linked)for(const v of views)if(v)v.states[1]={...v.states[0]}
   refresh()
  },true)
- b.className='on';b.setAttribute('aria-pressed','true')
+ b.classList.toggle('on',options[k]);b.setAttribute('aria-pressed',options[k])
 }
 function focus(index){
  focused=index===focused?null:index
@@ -89,6 +90,14 @@ function display(data){
    const box=el('div',panes,'pane '+k)
    const c=el('canvas',box);c.setAttribute('aria-label',m.name+' '+k)
    el('span',box,'tag',k==='before'?'Before':'After')
+   const issues=el('div',box,'diagnostics')
+   for(const [key,label] of Object.entries({invalid:'Invalid',overlap:'Overlap',sliver:'Sliver',warp:'Warp',contact:'Piece contact'})){
+    const count=Object.values(m[k].issues.flags).filter(x=>x===key).length
+    if(count)el('span',issues,key,label+' '+count)
+   }
+   const {edges,verts}=m[k].issues
+   if(edges.length||verts.length)el('span',issues,'invalid',edges.length+' edges · '+verts.length+' verts')
+   if(!issues.children.length)issues.textContent='No issues detected'
    const bar=el('div',box,'metric'), stats=m[k].stats
    for(const [key,label] of Object.entries({vertices:'Verts',faces:'Faces',ngons:'N-gons',coverage:'Area',normals:'Normals'})){
     const field=el('span',bar,'',label)
@@ -133,6 +142,9 @@ function entry([stage,enabled,fields]){
 }
 function defaults(){
  const steps=stages.map(entry)
+ const cleanup=steps.pop()
+ steps.splice(steps.findIndex(x=>x.stage==='Decimate')+1,0,{...cleanup})
+ steps.splice(steps.findIndex(x=>x.stage==='Make planar')+1,0,cleanup)
  const dissolve=steps.find(x=>x.stage==='Limited dissolve')
  steps.splice(steps.findIndex(x=>x.stage==='Make planar')+1,0,{...dissolve,angle:0.1})
  return steps
@@ -191,6 +203,11 @@ function build(){
   const body=el('div',group,'fields')
   for(const [key,text,,min,max,step,unit] of fields){
    const field=el('label',body,'field',text)
+   if(key==='repair'){
+    const check=el('input',field);check.type='checkbox';check.checked=!!item[key]
+    check.onchange=()=>{item[key]=Number(check.checked);changed()}
+    continue
+   }
    const box=el('span',field,'value'), num=el('input',box)
    num.type='number';box.append(unit)
    const slider=el('input',body);slider.type='range'

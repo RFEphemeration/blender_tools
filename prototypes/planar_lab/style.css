@@ -88,3 +88,7 @@ main.focus .card:not(.expanded){display:none}
 .stage[data-drop=above]{box-shadow:inset 0 2px #80ebc4}
 .stage[data-drop=below]{box-shadow:inset 0 -2px #80ebc4}
 @media(max-width:650px){#stages{display:block}}
+
+.diagnostics{display:none;flex-wrap:wrap;gap:4px 10px;padding:6px 12px;font-size:12px;background:#191b20}
+.issues .diagnostics{display:flex}
+.contact{color:#78d0ab}.invalid{color:#ff696d}.overlap{color:#ec85ff}.sliver{color:#ffca46}.warp{color:#64cdfb}

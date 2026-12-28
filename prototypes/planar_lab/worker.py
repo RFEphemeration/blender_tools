@@ -13,7 +13,11 @@ from planar_batch import Goals, index_mesh, plan, relax_planes, stats, warped, f
 from ngon_low_poly.geometry.transfer import replace_mesh
 
 
-def snapshot(objects):
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cleanup import clean, diagnose
+
+
+def snapshot(objects, limit):
     whole = bmesh.new()
     for obj in objects:
         first = len(whole.verts)
@@ -22,20 +26,28 @@ def snapshot(objects):
     index_mesh(whole)
     coords = [[round(x, 7) for x in v.co] for v in whole.verts]
     edges = [[v.index for v in e.verts] for e in whole.edges]
-    triangles = [[l.vert.index for l in t] for t in whole.calc_loop_triangles()]
-    metrics = stats(whole)
+    issues = diagnose(whole, limit)
+    tris = whole.calc_loop_triangles()
+    triangles = [[l.vert.index for l in t] for t in tris]
+    issues['colors'] = [issues['flags'].get(t[0].face.index) for t in tris]
+    metrics = stats(whole) if whole.faces else dict(vertices=len(whole.verts), faces=0, normals=0, warped=0)
     metrics['ngons'] = sum(len(f.verts)>4 for f in whole.faces)
     metrics['coverage'] = round(100*sum(f.calc_area() for f in whole.faces if len(f.verts)>4) /
-                                sum(f.calc_area() for f in whole.faces))
+                                max(1e-30,sum(f.calc_area() for f in whole.faces)))
     metrics['open'] = sum(not e.is_manifold for e in whole.edges)
     whole.free()
-    return dict(points=coords, edges=edges, triangles=triangles, stats=metrics)
+    return dict(points=coords, edges=edges, triangles=triangles, stats=metrics, issues=issues)
 
 
 def edit(obj, recipe, warnings):
     ops = bpy.ops.mesh
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
+    if not obj.data.polygons:
+        if any(s['enabled'] and s['stage']=='Clean geometry' for s in recipe):
+            obj.data.clear_geometry()
+        obj.select_set(False)
+        return
     editing = False
 
     def run(op, **kwargs):
@@ -47,7 +59,7 @@ def edit(obj, recipe, warnings):
             if not config['enabled']:
                 continue
             stage = config['stage']
-            if stage != 'Planar simplify':
+            if stage not in ('Planar simplify','Clean geometry'):
                 if not editing:
                     bpy.ops.object.mode_set(mode='EDIT')
                     editing = True
@@ -69,11 +81,14 @@ def edit(obj, recipe, warnings):
                 run(ops.dissolve_limited, angle_limit=radians(config['angle']))
             elif stage == 'Make planar':
                 run(ops.face_make_planar, repeat=config['iterations'])
-            if stage in ('Make planar', 'Planar simplify'):
+            if stage in ('Make planar', 'Planar simplify', 'Clean geometry'):
                 if editing:
                     bpy.ops.object.mode_set(mode='OBJECT')
                     editing = False
-                fit(obj, config, warnings)
+                if stage == 'Clean geometry':
+                    clean(obj, config, warnings)
+                else:
+                    fit(obj, config, warnings)
     finally:
         if editing:
             bpy.ops.object.mode_set(mode='OBJECT')
@@ -132,7 +147,8 @@ def convert(path, out, config):
                 obj.animation_data or any(x.hide for seq in (obj.data.vertices,obj.data.edges,
                                                             obj.data.polygons) for x in seq)):
             raise ValueError(f"{obj.name}: use a visible static mesh without modifiers or hidden elements")
-    before = snapshot(objects)
+    limit = next((s['width'] for s in reversed(config) if s['enabled'] and s['stage']=='Clean geometry'), 2)
+    before = snapshot(objects, limit)
     if len(before['points']) > 100000:
         raise ValueError("Preview too large. Reduce cuts or disable subdivision.")
     warnings = []
@@ -141,7 +157,7 @@ def convert(path, out, config):
         if obj.data.users > 1:
             obj.data = obj.data.copy()
         edit(obj, config, warnings)
-    after = snapshot(objects)
+    after = snapshot(objects, limit)
     if after['stats']['open'] > before['stats']['open']:
         warnings.append('New boundary or non-manifold edges')
     if after['stats']['warped']:
