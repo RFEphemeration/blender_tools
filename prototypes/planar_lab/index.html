@@ -6,6 +6,13 @@
 <span class="headerDivider"></span><span id="folder"></span><span class="spacer"></span>
 <span id="status" role="status">Connecting</span><a class="primary disabled" id="export">Export all</a></header>
 <aside><div class="sidebarTitle"><h2>Recipe</h2><select id="add" aria-label="Add step"><option value="">+ Add step</option></select><button id="reset">Reset</button></div>
+<div class="library">
+<select id="saved" aria-label="Local recipes"></select>
+<input id="name" placeholder="Recipe name" maxlength="80" aria-label="Recipe name">
+<button id="save">Save</button><button id="load">Load JSON</button><button id="download">Save JSON</button>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<output id="notice" role="status"></output>
+</div>
 <div id="stages"></div>
 <div class="live"><label><input type="checkbox" id="live" checked>Auto preview</label><button id="run">Update</button></div>
 </aside>

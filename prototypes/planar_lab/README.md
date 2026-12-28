@@ -21,3 +21,5 @@ Issues colors each face by its highest priority finding. Red marks invalid faces
 Run `blender -b --factory-startup --python-exit-code 1 --python prototypes/planar_lab/test_cleanup.py` for cleanup cases.
 
 Apply to filters each step by the original island. Boxy means at least 80% of two-face edges have a normal angle within 6 degrees of zero or 90 by default. Other is the complement, including islands without shared edges. Use matching thresholds for complementary branches. Hover the island count for per-step matches. Islands sharing a route within one mesh are processed together. The metric counts edges equally, so dense coplanar triangulation can bias it.
+
+Enter a recipe name and use Save to store it in this browser. Load local recipe lists saves for the same host and port. Save JSON and Load JSON transfer recipes between browsers. ZIP recipe.json files can also be imported. Files include step order, enabled states, parameters and island filters. They do not contain source models.

@@ -242,7 +242,7 @@ function build(){
  })
 }
 $('#reset').innerHTML=icon('reset',14)+'Reset'
-$('#reset').onclick=()=>{recipe=defaults();build();changed()}
+$('#reset').onclick=()=>{recipe=defaults();$('#name').value='';notice('');build();changed()}
 $('#run').onclick=preview
 $('#live').onchange=changed
 $('#export').innerHTML=icon('download')+'Export all'
@@ -262,3 +262,87 @@ $('#folder').innerHTML=icon('folder',17)
 $('#folder').append(init.folder)
 build()
 preview()
+
+
+const prefix='planar-lab.recipe.'
+const saved=$('#saved'), title=$('#name'), file=$('#file')
+function notice(text){$('#notice').textContent=text}
+function listSaved(){
+ saved.replaceChildren(new Option('Load local recipe…',''))
+ try{
+  for(const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix)).sort()){
+   const name=key.slice(prefix.length)
+   saved.add(new Option(name,name))
+  }
+ }catch{notice('Browser storage unavailable. Use JSON files.')}
+}
+function parseRecipe(text){
+ let data=JSON.parse(text)
+ // Accept the first fixed-order exports as well as ordered step arrays.
+ if(!Array.isArray(data)&&Array.isArray(data?.enabled)&&data.enabled.length===7){
+  const old=data
+  data=stages.slice(0,7).map(([stage,,fields],i)=>({
+   stage,enabled:old.enabled[i],...Object.fromEntries(fields.map(([k])=>[k,old[k]]))
+  }))
+ }
+ if(!Array.isArray(data)||data.length>24)throw Error('Expected up to 24 steps')
+ return data.map((raw,i)=>{
+  const def=stages.find(([name])=>name===raw?.stage)
+  const fail=()=>{throw Error('Invalid step '+(i+1))}
+  if(!def||typeof raw.enabled!=='boolean')fail()
+  const step=entry(def)
+  step.enabled=raw.enabled
+  if('scope' in raw){
+   if(!['all','boxy','other'].includes(raw.scope))fail()
+   step.scope=raw.scope
+  }
+  const filters='scope' in raw?[['share','',80,0,100,1],['tolerance','',6,0,30,1]]:[]
+  for(const [key,,,min,max,increment] of [...def[2],...filters]){
+   const v=raw[key]
+   if(!Number.isFinite(v)||v<min||v>max||Math.abs(v/increment-Math.round(v/increment))>1e-6)fail()
+   step[key]=v
+  }
+  return step
+ })
+}
+function restore(text,name){
+ const parsed=parseRecipe(text)
+ recipe=parsed
+ title.value=name.slice(0,80)
+ build();changed();notice('Loaded '+name)
+}
+saved.onchange=()=>{
+ const name=saved.value
+ if(!name)return
+ try{restore(localStorage.getItem(prefix+name),name)}
+ catch(e){notice(e.message)}
+ saved.value=''
+}
+$('#save').onclick=()=>{
+ const name=title.value.trim()
+ if(!name){notice('Enter a recipe name');title.focus();return}
+ try{
+  const key=prefix+name
+  if(localStorage.getItem(key)!==null&&!confirm('Replace local recipe “'+name+'”?'))return
+  localStorage.setItem(key,JSON.stringify(recipe))
+  listSaved();notice('Saved locally · '+name)
+ }catch{notice('Local save failed. Try Save JSON.')}
+}
+$('#download').onclick=()=>{
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(recipe,null,2)],{type:'application/json'}))
+ link.download=(title.value.trim()||'recipe')+'.json'
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+$('#load').onclick=()=>file.click()
+file.onchange=async()=>{
+ const source=file.files[0]
+ if(!source)return
+ try{
+  if(source.size>65536)throw Error('Recipe exceeds 64 KB')
+  restore(await source.text(),source.name.replace(/\.json$/i,''))
+ }catch(e){notice('Load failed · '+e.message)}
+ finally{file.value=''}
+}
+listSaved()
