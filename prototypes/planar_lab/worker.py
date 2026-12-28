@@ -1,5 +1,6 @@
 """Run once per recipe inside a factory-startup Blender background process."""
 import json
+from collections import Counter
 from math import radians, degrees
 from pathlib import Path
 import sys
@@ -19,12 +20,20 @@ from mix import apply_mix, counts
 from touchup import features, touchup
 
 
+def append_object(whole, obj):
+    first = len(whole.verts)
+    whole.from_mesh(obj.data)
+    bmesh.ops.transform(whole, matrix=obj.matrix_world, verts=list(whole.verts)[first:])
+
+
 def snapshot(objects, limit):
     whole = bmesh.new()
     for obj in objects:
-        first = len(whole.verts)
-        whole.from_mesh(obj.data)
-        bmesh.ops.transform(whole, matrix=obj.matrix_world, verts=list(whole.verts)[first:])
+        append_object(whole, obj)
+    return describe(whole,limit)
+
+
+def describe(whole, limit):
     index_mesh(whole)
     coords = [[round(x, 7) for x in v.co] for v in whole.verts]
     edges = [[v.index for v in e.verts] for e in whole.edges]
@@ -123,7 +132,9 @@ def fit(obj, config, warnings):
             finally:
                 trial.free()
         if config['stage']=='Torus touchup':
-            touchup(bm, config)
+            changes = touchup(bm, config)
+            if '_report' in config:
+                config['_report'].update(changes)
         if config.get('mix'):
             apply_mix(bm,config,warnings,obj.name)
         if config['stage'] == 'Planar simplify':
@@ -176,9 +187,21 @@ def island_routes(bm, recipe):
         yield verts, tuple(route)
 
 
-def routed_edit(obj, recipe, warnings, counts):
+def routed_edit(obj, recipe, warnings, counts, baseline=None):
+    def process(route):
+        # Record each routed part just before the final touchup, even when
+        # this part is excluded by the island filter.
+        active = [s for s in route if s['enabled']]
+        last = active.pop() if baseline is not None and active and active[-1].get('_capture') else None
+        if active:
+            edit(obj, active, warnings)
+        if baseline is not None:
+            append_object(baseline,obj)
+        if last:
+            edit(obj,[last],warnings)
+
     if not any(s['enabled'] and s.get('scope','all')!='all' for s in recipe):
-        edit(obj,recipe,warnings)
+        process(recipe)
         return
     source = bmesh.new()
     combined = bmesh.new()
@@ -201,7 +224,7 @@ def routed_edit(obj, recipe, warnings, counts):
         for v in source.verts:
             groups.setdefault(routes.get(v,wire_route),set()).add(v.index)
         if len(groups)<=1:
-            edit(obj,[recipe[i] for i in next(iter(groups),())],warnings)
+            process([recipe[i] for i in next(iter(groups),())])
             return
         for route, indices in groups.items():
             part = source.copy()
@@ -212,8 +235,7 @@ def routed_edit(obj, recipe, warnings, counts):
                 original = obj.data
                 obj.data = mesh
                 try:
-                    if route:
-                        edit(obj,[recipe[i] for i in route],warnings)
+                    process([recipe[i] for i in route])
                     combined.from_mesh(mesh)
                 finally:
                     obj.data = original
@@ -246,11 +268,20 @@ def convert(path, out, config):
         raise ValueError("Preview too large. Reduce cuts or disable subdivision.")
     warnings = []
     counts = [0]*(len(config)+1)
+    report = Counter()
+    config = [dict(s, _report=report) if s['stage']=='Torus touchup' else s for s in config]
+    last = next((s for s in reversed(config) if s['enabled']),None)
+    baseline = None
+    if last and last['stage']=='Torus touchup':
+        last['_capture'] = True
+        report = last['_report'] = Counter()
+        baseline = bmesh.new()
     bpy.ops.object.select_all(action='DESELECT')
     for obj in objects:
         if obj.data.users > 1:
             obj.data = obj.data.copy()
-        routed_edit(obj, config, warnings, counts)
+        routed_edit(obj, config, warnings, counts, baseline)
+    prior = describe(baseline,limit) if baseline is not None else None
     after = snapshot(objects, limit)
     if after['stats']['open'] > before['stats']['open']:
         warnings.append('New boundary or non-manifold edges')
@@ -267,7 +298,7 @@ def convert(path, out, config):
             view.view_rotation = (-offset).to_track_quat('-Z','Y')
             view.view_perspective = 'ORTHO'
     bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True, compress=True, relative_remap=True)
-    return dict(before=before, after=after, warnings=warnings, counts=counts)
+    return dict(before=before, after=after, warnings=warnings, counts=counts, prior=prior, touchup=report)
 
 
 if __name__ == '__main__':

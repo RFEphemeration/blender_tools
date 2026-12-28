@@ -31,6 +31,13 @@ def smoke(blender):
             model = result["models"][0]
             assert "error" not in model, model.get("error")
             assert (model["before"]["stats"] != model["after"]["stats"]) == bool(steps)
+            if steps == recipe:
+                baseline = model['after']
+            elif steps == styled:
+                assert model['prior'] == baseline
+                assert model['touchup'] and model['after']['edges'] != baseline['edges']
+                for key in ('runs','longest'):
+                    assert model['after']['stats']['profile'][key] <= baseline['stats']['profile'][key]
             folder = root / result["run"]
             with zipfile.ZipFile(folder / "models.zip") as archive:
                 assert json.loads(archive.read("recipe.json")) == steps

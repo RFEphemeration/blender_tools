@@ -86,7 +86,7 @@ def loss(x, emphasis=1, strips=0):
 def strip_diagonals(bm):
     # Test interior quads first, before the general search exhausts its budget.
     for face in bm.faces:
-        if len(face.verts)!=4 or warped(face):
+        if len(face.verts)!=4:
             continue
         neighbors = [any(f!=face and len(f.verts)==4 for f in e.link_faces) for e in face.edges]
         if (neighbors[0] and neighbors[2]) or (neighbors[1] and neighbors[3]):
@@ -139,10 +139,14 @@ def attempt(bm, op, x, y, limit, angle):
         if edge or len(shared)!=1:
             return False
         f = shared.pop()
-        if warped(f) or not any(t[0].face==f and {a,b}<={l.vert for l in t}
+        if (warped(f) and len(f.verts)!=4) or not any(t[0].face==f and {a,b}<={l.vert for l in t}
                                 for t in bm.calc_loop_triangles()):
             return False
-        bmesh.utils.face_split(f,a,b)
+        normal = f.normal.copy()
+        other, _ = bmesh.utils.face_split(f,a,b)
+        bm.normal_update()
+        if any(h.normal.dot(normal)<.94 for h in (other,f)):
+            return False
     else:
         if (not edge or not edge.is_manifold or not edge.is_contiguous or
                 protected(edge) or edge.calc_face_angle()>angle):
@@ -189,7 +193,8 @@ def touchup(bm, settings):
     angle = radians(settings['bend'])
     start = [v.co.copy() for v in bm.verts]
     current = bm.copy()
-    best = loss(features(bm),emphasis,strips)
+    profile = features(bm)
+    best = loss(profile,emphasis,strips)
     maximum = contacts(bm)
     narrow = sum(len(f.verts)==3 and width(f)<.02*unit for f in bm.faces)
     bent = sum(warped(f) for f in bm.faces)
@@ -209,7 +214,11 @@ def touchup(bm, settings):
                 if len(trial.verts)!=len(start) or any((v.co-start[v.index]).length>limit+1e-6
                                                       for v in trial.verts):
                     continue
-                score = loss(features(trial),emphasis,strips)
+                candidate = features(trial)
+                if strips>=1 and (candidate['longest']>profile['longest'] or
+                                  candidate['runs']>profile['runs']):
+                    continue
+                score = loss(candidate,emphasis,strips)
                 if score>=best-1e-7:
                     continue
                 validate_patch(trial.edges,trial.faces,{},retained_warp=set(trial.faces))
@@ -222,6 +231,7 @@ def touchup(bm, settings):
                 hits = contacts(trial)
                 if hits>maximum:
                     continue
+                profile = candidate
                 best,maximum,narrow,bent = score,hits,thin,warp
                 current,trial = trial,current
                 accepted[op] += 1

@@ -61,12 +61,16 @@ function focus(index){
  refresh()
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&focused!==null)focus(null)})
+let compareTouchup=true
 function display(data){
+ const rendered=JSON.stringify(recipe)
  const old=views;views=[];old.forEach(v=>v?.dispose())
  $('#cards').replaceChildren()
  $('#count').textContent=data.models.length+(data.models.length===1?' model':' models')
  let successes=0
- data.models.forEach((m,i)=>{
+ data.models.forEach((model,i)=>{
+  const compare=model.prior&&compareTouchup
+  const m=compare?{...model,before:model.prior}:model
   const card=el('article',$('#cards'),'card')
   const top=el('div',card,'cardTitle')
   top.innerHTML=icon('edges',17)
@@ -90,11 +94,25 @@ function display(data){
   const a=el('a',top)
   a.dataset.url='/download/'+data.run+'/'+i+'.blend';a.download=m.name+'-planar.blend'
   a.innerHTML=icon('download');a.title='Download this preview as .blend';a.setAttribute('aria-label',a.title)
+  if(recipe.some(s=>s.enabled&&s.stage==='Torus touchup')){
+   const row=el('div',card,'touchReport')
+   const changes=Object.entries(m.touchup||{}).map(([op,n])=>n+' '+(op==='rotate'?'rotation':op)+(n===1?'':'s'))
+   el('span',row,'', (m.prior?'Final touchup':'Touchup')+' · '+(changes.join(' · ')||'No edits applied'))
+   if(m.prior){
+    const swap=el('button',row,'',compare?'Compare source':'Compare touchup')
+    swap.onclick=()=>{
+     if(rendered!==JSON.stringify(recipe))return
+     compareTouchup=!compareTouchup
+     const scroll=$('main').scrollTop
+     display(data);updateStatus();$('main').scrollTop=scroll
+    }
+   }
+  }
   const panes=el('div',card,'panes')
   const canvases=['before','after'].map(k=>{
    const box=el('div',panes,'pane '+k)
    const c=el('canvas',box);c.setAttribute('aria-label',m.name+' '+k)
-   el('span',box,'tag',k==='before'?'Before':'After')
+   el('span',box,'tag',k==='before'?(compare?'Before touchup':'Source'):(compare?'After touchup':'After'))
    const issues=el('div',box,'diagnostics')
    for(const [key,label] of Object.entries({invalid:'Invalid',overlap:'Overlap',sliver:'Sliver',warp:'Warp',contact:'Piece contact'})){
     const count=Object.values(m[k].issues.flags).filter(x=>x===key).length
