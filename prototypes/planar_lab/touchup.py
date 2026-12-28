@@ -20,6 +20,29 @@ def notches(face):
     return sum(not l.is_convex and l.calc_angle()<radians(170) for l in face.loops)
 
 
+def quad_runs(bm):
+    """A quad continues a strip across opposite edges, in either direction."""
+    links = {}
+    for face in bm.faces:
+        if len(face.verts)==4:
+            a,b,c,d = face.edges
+            for x,y in ((a,c),(b,d)):
+                links.setdefault(x,[]).append(y)
+                links.setdefault(y,[]).append(x)
+    runs = []
+    while links:
+        edge, adjacent = links.popitem()
+        degree = len(adjacent)
+        for other in adjacent:
+            if other in links:
+                more = links.pop(other)
+                degree += len(more)
+                adjacent.extend(more)
+        if degree>=6:
+            runs.append(degree//2)
+    return runs
+
+
 def features(bm):
     numbers = counts(bm)
     n = max(1,len(bm.faces))
@@ -38,7 +61,10 @@ def features(bm):
         largest = max(largest,len(group))
     area = sum(f.calc_area() for f in bm.faces)
     turns = [notches(f) for f in bm.faces if len(f.verts)>=6]
-    return dict(large=len(turns), concave=sum(bool(x) for x in turns),
+    runs = quad_runs(bm)
+    return dict(runs=len(runs), longest=max(runs,default=0),
+                repetition=sum((length-2)**1.5 for length in runs)/n,
+                large=len(turns), concave=sum(bool(x) for x in turns),
                 notches=sum(turns), faces=n, mix=[x/n for x in numbers],
                 coverage=sum(f.calc_area() for f in bm.faces if len(f.verts)>=5)/max(area,1e-20),
                 complex=sum(len(f.verts)>=6 for f in bm.faces)/n,
@@ -47,17 +73,28 @@ def features(bm):
                 hubs=sum(max(0,len(v.link_edges)-5)**2 for v in bm.verts)/max(1,len(bm.verts)))
 
 
-def loss(x, emphasis=1):
+def loss(x, emphasis=1, strips=0):
     # Structural targets are one-sided so an already small patch needn't grow.
     mix = sum(abs(a-b/188) for a,b in zip(x['mix'],(89,49,50)))
     inward = (max(0,20/188-x['concave']/x['faces']) +
               .5*max(0,32/188-x['notches']/x['faces']))
-    return (2.5*emphasis*inward + mix + abs(x['coverage']-.5541) + .25*abs(x['complex']-27/188)
+    return (strips*x["repetition"] + 2.5*emphasis*inward + mix + abs(x['coverage']-.5541) + .25*abs(x['complex']-27/188)
             + .75*max(0,79/89-x['bridges']) + .6*max(0,144/196-x['simple'])
             + .35*max(0,x['hubs']-14/196) + .28*max(0,x['patch']-12)/max(12,x['patch']))
 
 
-def candidates(bm, angle, emphasis):
+def strip_diagonals(bm):
+    # Test interior quads first, before the general search exhausts its budget.
+    for face in bm.faces:
+        if len(face.verts)!=4 or warped(face):
+            continue
+        neighbors = [any(f!=face and len(f.verts)==4 for f in e.link_faces) for e in face.edges]
+        if (neighbors[0] and neighbors[2]) or (neighbors[1] and neighbors[3]):
+            for i in range(2):
+                yield 'split', face.verts[i].index,face.verts[i+2].index
+
+
+def candidates(bm, angle, emphasis, strips):
     edges = []
     flips = []
     for e in bm.edges:
@@ -79,6 +116,8 @@ def candidates(bm, angle, emphasis):
         edges.append((e.calc_face_angle()-.06*hubs-bonus,x,y))
         if len(a.verts)==len(b.verts)==3 and hubs:
             flips.append((-hubs,x,y))
+    if strips:
+        yield from strip_diagonals(bm)
     for _,x,y in sorted(edges):
         yield 'merge',x,y
     for _,x,y in sorted(flips):
@@ -142,14 +181,15 @@ def attempt(bm, op, x, y, limit, angle):
 def touchup(bm, settings):
     index_mesh(bm)
     emphasis = settings['concavity']/100
-    if not bm.faces or loss(features(bm),emphasis) < .0001:
+    strips = settings.get('strips',0)/100
+    if not bm.faces or loss(features(bm),emphasis,strips) < .0001:
         return Counter()
     unit = scale(bm)
     limit = unit*settings['travel']/100
     angle = radians(settings['bend'])
     start = [v.co.copy() for v in bm.verts]
     current = bm.copy()
-    best = loss(features(bm),emphasis)
+    best = loss(features(bm),emphasis,strips)
     maximum = contacts(bm)
     narrow = sum(len(f.verts)==3 and width(f)<.02*unit for f in bm.faces)
     bent = sum(warped(f) for f in bm.faces)
@@ -157,7 +197,7 @@ def touchup(bm, settings):
     try:
         # Bound total work on dense meshes. Keep vertex indices stable across copies.
         budget = min(350, max(8, 90000//max(1,len(bm.faces))))
-        for i,(op,x,y) in enumerate(candidates(bm,angle,emphasis)):
+        for i,(op,x,y) in enumerate(candidates(bm,angle,emphasis,strips)):
             if i>=budget or sum(accepted.values())>=settings['budget']:
                 break
             trial = current.copy()
@@ -169,7 +209,7 @@ def touchup(bm, settings):
                 if len(trial.verts)!=len(start) or any((v.co-start[v.index]).length>limit+1e-6
                                                       for v in trial.verts):
                     continue
-                score = loss(features(trial),emphasis)
+                score = loss(features(trial),emphasis,strips)
                 if score>=best-1e-7:
                     continue
                 validate_patch(trial.edges,trial.faces,{},retained_warp=set(trial.faces))

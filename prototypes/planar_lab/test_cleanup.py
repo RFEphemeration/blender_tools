@@ -117,3 +117,25 @@ bm.edges.get((v[0],v[2])).seam = True
 assert not touchup(bm,settings)
 bm.free()
 print("Reference tests passed")
+
+from touchup import quad_runs
+
+def strip_mesh(n, closed=False):
+    bm = bmesh.new()
+    pairs = [(bm.verts.new((x,0,0)),bm.verts.new((x,1,0))) for x in range(n+1)]
+    if closed:
+        pairs.append(pairs[0])
+    for (a,b),(c,d) in zip(pairs,pairs[1:]):
+        bm.faces.new([a,c,d,b])
+    index_mesh(bm)
+    return bm
+
+for size,closed,expected in [(1,False,[]),(2,False,[]),(6,False,[6]),(5,True,[6])]:
+    bm = strip_mesh(size,closed)
+    assert quad_runs(bm)==expected
+    bm.free()
+bm = strip_mesh(6)
+touchup(bm,dict(settings,strips=250))
+assert max(quad_runs(bm),default=0)<6
+bm.free()
+print("Quad strip tests passed")

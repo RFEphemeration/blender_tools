@@ -119,6 +119,7 @@ function display(data){
    if(recipe.some(s=>s.enabled&&s.stage==='Torus touchup')){
     const p=stats.profile, row=el('div',box,'composition')
     for(const [label,value,hint] of [
+     ['Quad runs',p.runs+(p.runs?' · max '+p.longest:''),'Strips of 3+ quads continuing across opposite edges'],
      ['Concave 6+',p.concave+'/'+p.large,'Faces with 6+ sides and an inward turn over 10° · reference 20/27'],
      ['Tri neighbors',Math.round(100*p.bridges)+'%','Triangles bordering an n-gon · reference 89%'],
      ['Largest patch',p.patch,'Edge-connected triangles · reference 12'],
@@ -331,6 +332,7 @@ function parseRecipe(text){
   }
   const filters='scope' in raw?[['share','',80,0,100,1],['tolerance','',6,0,30,1]]:[]
   for(const [key,,,min,max,increment] of [...def[2],...filters]){
+   if(key==='strips'&&raw.strips===undefined){step.strips=0;continue}
    if(def[0]==='Make planar'&&raw.mix===undefined&&key!=='iterations')continue
    const v=raw[key]
    if(!Number.isFinite(v)||v<min||v>max||Math.abs(v/increment-Math.round(v/increment))>1e-6)fail()
