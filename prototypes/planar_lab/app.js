@@ -1,0 +1,178 @@
+import {pair} from './view.js'
+const $=s=>document.querySelector(s)
+const icons={
+ download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+ folder:'M3 6v14h18V7H11L9 4H3v2Z M3 10h18',
+ reset:'M3 4v6h6M4 10a8.5 8.5 0 1 1 1 7',
+ edges:'m12 2 10 5.5v10L12 23 2 17.5v-10L12 2Zm0 11L2 7.5M12 13l10-5.5M12 13v10',
+ dots:'M6 6h12v12H6zM4 4h4v4H4zM16 4h4v4h-4zM4 16h4v4H4zM16 16h4v4h-4z',
+ grid:'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
+ linked:'M10 13a5 5 0 0 0 7 .1l3-3a5 5 0 0 0-7-7l-1.6 1.6M14 11a5 5 0 0 0-7-.1l-3 3a5 5 0 0 0 7 7l1.6-1.6',
+ expand:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
+ shrink:'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6',
+ warn:'M12 3 1 21h22ZM12 9v5m0 3v.2'
+}
+const icon=(k,size=16)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>'
+function el(tag,parent,cls='',content=''){
+ const node=document.createElement(tag)
+ node.className=cls;node.textContent=content;parent.append(node)
+ return node
+}
+function button(parent,k,title,fn,show=false){
+ const b=el('button',parent);b.title=title;b.setAttribute('aria-label',title)
+ b.innerHTML=icon(k);if(show)el('span',b,'',title)
+ b.onclick=fn;return b
+}
+const options={edges:true,dots:true,grid:true,linked:true}
+let stages,recipe,shown='',busy=false,pending=false,views=[],focused=null,runId='',version=''
+const status=$('#status')
+function updateStatus(msg){
+ status.textContent=msg||(busy?'Processing…':shown!==JSON.stringify(recipe)?'Changes pending':'Blender '+version)
+ status.classList.toggle('busy',busy||!!msg||shown!==JSON.stringify(recipe))
+ const stale=busy||shown!==JSON.stringify(recipe)||!runId
+ document.querySelectorAll('a').forEach(a=>{
+   a.classList.toggle('disabled',stale)
+   if(stale)a.removeAttribute('href')
+   else a.href=a.dataset.url
+ })
+ $('#run').disabled=busy||shown===JSON.stringify(recipe)
+}
+function refresh(){
+ for(const v of views)if(v)v.refresh()
+}
+for(const [k,name] of Object.entries({edges:'Edges',dots:'Vertices',grid:'Grid',linked:'Link views'})){
+ const b=button($('#tools'),k,name,()=>{
+  options[k]=!options[k]
+  b.classList.toggle('on',options[k]);b.setAttribute('aria-pressed',options[k])
+  if(k==='linked'&&options.linked)for(const v of views)if(v)v.states[1]={...v.states[0]}
+  refresh()
+ },true)
+ b.className='on';b.setAttribute('aria-pressed','true')
+}
+function focus(index){
+ focused=index===focused?null:index
+ $('main').classList.toggle('focus',focused!==null)
+ document.querySelectorAll('.card').forEach((c,i)=>{
+  c.classList.toggle('expanded',i===focused)
+  const b=c.querySelector('button.expand')
+  if(b){b.innerHTML=icon(i===focused?'shrink':'expand');b.title=i===focused?'Show all':'Expand'}
+ })
+ refresh()
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&focused!==null)focus(null)})
+function display(data){
+ const old=views;views=[];old.forEach(v=>v?.dispose())
+ $('#cards').replaceChildren()
+ $('#count').textContent=data.models.length+(data.models.length===1?' model':' models')
+ let successes=0
+ data.models.forEach((m,i)=>{
+  const card=el('article',$('#cards'),'card')
+  const top=el('div',card,'cardTitle')
+  top.innerHTML=icon('edges',17)
+  const name=el('span',top,'',m.name);el('span',name,'ext','.blend')
+  el('div',top,'spacer')
+  if(m.error){el('div',card,'pending',m.error);return}
+  successes++
+  if(m.warnings.length){
+   const w=el('span',top,'warning')
+   w.innerHTML=icon('warn',14)
+   el('span',w,'',m.after.stats.warped?m.after.stats.warped+' non-planar':'Review')
+   w.title=m.warnings.join('\n')
+  }
+  button(top,'reset','Reset view',()=>views[i].reset())
+  button(top,'expand','Expand',()=>focus(i)).className='expand'
+  const a=el('a',top)
+  a.dataset.url='/download/'+data.run+'/'+i+'.blend';a.download=m.name+'-planar.blend'
+  a.innerHTML=icon('download');a.title='Download this preview as .blend';a.setAttribute('aria-label',a.title)
+  const panes=el('div',card,'panes')
+  const canvases=['before','after'].map(k=>{
+   const box=el('div',panes,'pane '+k)
+   const c=el('canvas',box);c.setAttribute('aria-label',m.name+' '+k)
+   el('span',box,'tag',k==='before'?'Before':'After')
+   const bar=el('div',box,'metric'), stats=m[k].stats
+   for(const [key,label] of Object.entries({vertices:'Verts',faces:'Faces',ngons:'N-gons',coverage:'Area',normals:'Normals'})){
+    const field=el('span',bar,'',label)
+    if(key==='coverage')field.title='Surface area in polygons with 5 or more vertices'
+    el('strong',field,'',stats[key].toLocaleString()+(key==='coverage'?'%':''))
+   }
+   return c
+  })
+  views[i]=pair(canvases,m,options,old[i]?.states)
+ })
+ if(focused!==null){const i=focused;focused=null;focus(i)}
+ runId=successes?data.run:''
+ $('#export').dataset.url='/download/'+runId+'/models.zip'
+}
+async function preview(){
+ if(busy){pending=true;return}
+ const requested=JSON.stringify(recipe)
+ if(requested===shown){updateStatus();return}
+ busy=true;updateStatus()
+ let error=''
+ try{
+  const response=await fetch('/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:requested})
+  const data=await response.json()
+  if(!response.ok)throw new Error(data.error)
+  if(requested===JSON.stringify(recipe)){
+   version=data.version;display(data);shown=requested
+  }
+ }catch(e){
+  error=e.message
+  if(!shown)$('#cards').textContent=error
+ }finally{
+  busy=false;updateStatus(error)
+  if(pending){pending=false;preview()}
+ }
+}
+function changed(){
+ updateStatus()
+ if($('#live').checked)preview()
+}
+function build(){
+ recipe={enabled:stages.map(s=>s[1])}
+ $('#stages').replaceChildren()
+ stages.forEach(([name,enabled,fields],i)=>{
+  const group=el('section',$('#stages'),'stage'+(enabled?'':' off'))
+  const title=el('div',group,'stageTitle')
+  el('span',title,'step',String(i+1).padStart(2,'0'))
+  const label=el('label',title,'',name)
+  const toggle=el('input',label);toggle.type='checkbox';toggle.checked=enabled
+  toggle.onchange=()=>{
+    recipe.enabled[i]=toggle.checked
+    group.classList.toggle('off',!toggle.checked);changed()
+  }
+  const body=el('div',group,'fields')
+  for(const [key,text,value,min,max,step,unit] of fields){
+   const field=el('label',body,'field',text)
+   const box=el('span',field,'value'), num=el('input',box)
+   num.type='number';box.append(unit)
+   const slider=el('input',body);slider.type='range'
+   for(const input of [num,slider]){
+    Object.assign(input,{min,max,step,value});input.setAttribute('aria-label',name+' '+text+(input===num?' value':''))
+   }
+   function sync(){
+    num.value=slider.value
+    recipe[key]=+slider.value
+    slider.style.setProperty('--fill',100*(recipe[key]-min)/(max-min)+'%')
+    updateStatus()
+   }
+   slider.oninput=sync
+   slider.onchange=changed
+   num.onchange=()=>{if(num.value!=='')slider.value=num.value;sync();changed()}
+   num.onkeydown=e=>{if(e.key==='Enter')num.blur()}
+   sync()
+  }
+ })
+}
+$('#reset').innerHTML=icon('reset',14)+'Reset'
+$('#reset').onclick=()=>{build();changed()}
+$('#run').onclick=preview
+$('#live').onchange=changed
+$('#export').innerHTML=icon('download')+'Export all'
+$('#export').download='planar-models.zip'
+const init=await (await fetch('/recipe')).json()
+stages=init.stages
+$('#folder').innerHTML=icon('folder',17)
+$('#folder').append(init.folder)
+build()
+preview()

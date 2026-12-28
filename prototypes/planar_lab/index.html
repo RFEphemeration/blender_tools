@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planar Lab · Mesh comparison</title><link rel="stylesheet" href="/style.css"><link rel="icon" href="data:,"></head>
+<body>
+<header><div class="brand"><svg viewBox="0 0 40 40" width="34" height="34"><path fill="#a3f4d1" d="M2 11 20 1l18 10-18 9Z"/><path fill="#48c89d" d="M2 14l16.5 8.5V39L2 29Z"/><path fill="#65e3b1" d="M21.5 22.5 38 14v15L21.5 39Z"/><path fill="#2b9979" d="M2 14l16.5 8.5V39Z"/><path fill="#3dae89" d="m21.5 22.5 16.5 6.5-16.5 10Z"/></svg>Planar Lab</div>
+<span class="headerDivider"></span><span id="folder"></span><span class="spacer"></span>
+<span id="status" role="status">Connecting</span><a class="primary disabled" id="export">Export all</a></header>
+<aside><div class="sidebarTitle"><h2>Recipe</h2><button id="reset">Reset</button></div>
+<div id="stages"></div>
+<div class="live"><label><input type="checkbox" id="live" checked>Auto preview</label><button id="run">Update</button></div>
+</aside>
+<main>
+<div class="bar"><h1>Compare <span id="count"></span></h1><div id="tools"></div></div>
+<div id="cards"><div class="pending">Loading Blender meshes…</div></div>
+<footer>Drag to orbit <b>·</b> Shift + drag to pan <b>·</b> Scroll to zoom <b>·</b> Double-click to reset</footer>
+</main>
+<script type="module" src="/app.js"></script>
+</body></html>

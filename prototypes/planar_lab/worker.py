@@ -1,0 +1,155 @@
+"""Run once per recipe inside a factory-startup Blender background process."""
+import json
+from math import radians
+from pathlib import Path
+import sys
+import traceback
+
+import bpy
+import bmesh
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from planar_batch import Goals, index_mesh, plan, relax_planes, stats, warped, framing
+from ngon_low_poly.geometry.transfer import replace_mesh
+
+
+def snapshot(objects):
+    whole = bmesh.new()
+    for obj in objects:
+        first = len(whole.verts)
+        whole.from_mesh(obj.data)
+        bmesh.ops.transform(whole, matrix=obj.matrix_world, verts=list(whole.verts)[first:])
+    index_mesh(whole)
+    coords = [[round(x, 7) for x in v.co] for v in whole.verts]
+    edges = [[v.index for v in e.verts] for e in whole.edges]
+    triangles = [[l.vert.index for l in t] for t in whole.calc_loop_triangles()]
+    metrics = stats(whole)
+    metrics['ngons'] = sum(len(f.verts)>4 for f in whole.faces)
+    metrics['coverage'] = round(100*sum(f.calc_area() for f in whole.faces if len(f.verts)>4) /
+                                sum(f.calc_area() for f in whole.faces))
+    metrics['open'] = sum(not e.is_manifold for e in whole.edges)
+    whole.free()
+    return dict(points=coords, edges=edges, triangles=triangles, stats=metrics)
+
+
+def edit(obj, config, warnings):
+    ops = bpy.ops.mesh
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    ops.select_all(action='SELECT')
+    enabled = config['enabled']
+
+    def run(op, **kwargs):
+        if 'FINISHED' not in op(**kwargs):
+            raise ValueError(f"{obj.name}: {op.idname()} failed")
+
+    try:
+        if enabled[0]:
+            run(ops.quads_convert_to_tris, quad_method='BEAUTY', ngon_method='BEAUTY')
+        if enabled[1]:
+            run(ops.subdivide, number_cuts=config['cuts'])
+        if enabled[2] and config['noise']:
+            run(bpy.ops.transform.vertex_random, offset=config['noise'], seed=config['seed'])
+        if enabled[3] and config['ratio'] < 100:
+            run(ops.decimate, ratio=config['ratio']/100)
+        ops.select_all(action='SELECT')
+        if enabled[4]:
+            run(ops.dissolve_limited, angle_limit=radians(config['angle']))
+        ops.select_all(action='SELECT')
+        if enabled[5]:
+            run(ops.face_make_planar, repeat=config['iterations'])
+    finally:
+        bpy.ops.object.mode_set(mode='OBJECT')
+        obj.select_set(False)
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        index_mesh(bm)
+        if not bm.faces:
+            raise ValueError(f"{obj.name}: all faces removed")
+        if enabled[5] and any(warped(f) for f in bm.faces):
+            # A failed exact fit leaves the native preview available for inspection.
+            trial = bm.copy()
+            try:
+                index_mesh(trial)
+                relax_planes(trial, list(range(len(trial.faces))), False)
+                from ngon_low_poly.geometry.topology import validate
+                validate(trial, {})
+                replace_mesh(bm, trial)
+            except ValueError:
+                warnings.append(f"{obj.name}: exact planar fit unavailable")
+            finally:
+                trial.free()
+        if enabled[6]:
+            initial = stats(bm)
+            goals = Goals(max(4,round(len(bm.verts)*config['vertices']/100)),
+                          max(1,round(initial['normals']*config['directions']/100)), radians(.1),
+                          1, config['steps'], max(4,round(len(bm.faces)*config['faces']/100)))
+            try:
+                plan(bm, goals)
+            except ValueError as exc:
+                warnings.append(f"{obj.name}: Simplify skipped ({exc})")
+        for f in bm.faces:
+            f.smooth = False
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    finally:
+        bm.free()
+
+
+def convert(path, out, config):
+    bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
+    if bpy.context.mode == 'EDIT_MESH':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    objects = sorted((o for o in bpy.context.scene.objects if o.type=='MESH' and o.visible_get()),
+                     key=lambda o:o.name)
+    if not objects or bpy.context.mode != 'OBJECT':
+        raise ValueError("Expected visible static mesh objects")
+    for obj in objects:
+        if (obj.library or obj.data.library or obj.data.shape_keys or obj.modifiers or
+                obj.animation_data or any(x.hide for seq in (obj.data.vertices,obj.data.edges,
+                                                            obj.data.polygons) for x in seq)):
+            raise ValueError(f"{obj.name}: use a visible static mesh without modifiers or hidden elements")
+    before = snapshot(objects)
+    if len(before['points'])*(config['cuts']+1 if config['enabled'][1] else 1)**2 > 100000:
+        raise ValueError("Preview too large. Reduce cuts or disable subdivision.")
+    warnings = []
+    bpy.ops.object.select_all(action='DESELECT')
+    for obj in objects:
+        if obj.data.users > 1:
+            obj.data = obj.data.copy()
+        edit(obj, config, warnings)
+    after = snapshot(objects)
+    if after['stats']['open'] > before['stats']['open']:
+        warnings.append('New boundary or non-manifold edges')
+    if after['stats']['warped']:
+        warnings.append(f"{after['stats']['warped']} non-planar faces")
+    _,_,center,size,offset = framing(objects)
+    for area in bpy.context.screen.areas:
+        if area.type == 'VIEW_3D':
+            space = area.spaces.active
+            space.overlay.show_wireframes = True
+            view = space.region_3d
+            view.view_location = center
+            view.view_distance = size*1.5
+            view.view_rotation = (-offset).to_track_quat('-Z','Y')
+            view.view_perspective = 'ORTHO'
+    bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True, compress=True, relative_remap=True)
+    return dict(before=before, after=after, warnings=warnings)
+
+
+if __name__ == '__main__':
+    root = Path(sys.argv[sys.argv.index('--')+1])
+    job = json.loads((root/'job.json').read_text(encoding='utf8'))
+    results = []
+    for i,source in enumerate(job['sources']):
+        path = Path(source)
+        try:
+            record = convert(path, root/f'{i}.blend', job['recipe'])
+        except Exception as exc:
+            traceback.print_exc()
+            record = dict(error=str(exc))
+        results.append(dict(name=path.stem, **record))
+    (root/'result.json').write_text(json.dumps(dict(models=results,version=bpy.app.version_string),
+                                               allow_nan=False),encoding='utf8')

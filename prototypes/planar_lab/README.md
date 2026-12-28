@@ -1,0 +1,13 @@
+# Planar Lab
+
+From the repository root run `python prototypes/planar_lab/serve.py` and open [Planar Lab](http://127.0.0.1:8765/). Requires Python and Blender 5.3. Use `--input "path/to/folder"` for a folder of trusted .blend files. The default is planarized/sources. Use `--blender "path/to/blender.exe"` or `--port 8766` as needed.
+
+The recipe starts with the manual torus experiment. Adjust the random offset for your mesh scale, then try Decimate and Limited dissolve together. Area measures the fraction of surface covered by faces with five or more corners. Check the non-planar count before using the result. The optional add-on Simplify pass can take time and starts disabled.
+
+Drag to orbit, Shift-drag to pan, scroll to zoom and double-click to reset. Linked views share the camera within a pair. Flat shading, polygon edges and vertex dots help inspect topology independently of materials.
+
+Releasing a slider rebuilds the batch in background Blender. Disable Auto preview to adjust several stages before pressing Update. Each run starts from the sources. Download a single preview or export all successful copies and recipe.json together before stopping the server with Ctrl+C. Runs use temporary disk space until shutdown.
+
+Use small batches of static visible meshes. Inspect exported copies for warped faces, thin parts, intersections and external file links. The viewer displays mesh data without final materials or render effects.
+
+Run `python prototypes/planar_lab/test_lab.py` with Blender on PATH or pass the executable as the first argument.
