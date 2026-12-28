@@ -1,4 +1,5 @@
 import bpy
+from mathutils import Vector
 from .face_slide import FaceSlide
 from .interactive import FaceLocalFit, PlaneDrag
 from ..geometry.constraints import plane
@@ -15,7 +16,7 @@ class TranslationDrag(PlaneDrag):
         self.units_per_pixel = sum(e.calc_length() for e in self.face.edges) / (
             200 * len(self.face.edges))
         if isinstance(self, FaceSlide):
-            self.track_normal(context, self.face.calc_center_median(), self.face.normal)
+            self.track_normal(context, self.face.calc_center_median(), Vector(plane(self.face).normal))
 
     def set_amount(self, pixels):
         self.distance = pixels * self.units_per_pixel

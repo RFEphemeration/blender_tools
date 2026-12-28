@@ -7,6 +7,7 @@ from .common import check_mesh
 from .fixed_region import FixedRegion
 from .edge_grab import PlanePicker, plane_axes
 from .projection import DragView, cursor_offset
+from ..geometry.constraints import plane
 from ..geometry.grab import commit_grab
 from ..geometry.topology import index_mesh
 
@@ -108,7 +109,7 @@ class FaceSlide(PlanePicker):
         faces = [f for f in self.bm.faces if f.select]
         active = self.bm.faces.active
         self.face = active if active in faces else faces[0]
-        self.group_normal = self.face.normal.copy()
+        self.group_normal = Vector(plane(self.face).normal)
         self.region = FixedRegion(self.bm, faces, self.adaptive) if self.group else None
         self.coords = {v: v.co.copy() for f in faces for v in f.verts}
         self.center = sum(self.coords.values(), Vector()) / len(self.coords)
@@ -140,7 +141,7 @@ class FaceSlide(PlanePicker):
             offset = u*self.plane_u + v*self.plane_v
         elif len(faces) > 1:
             active = bm.faces.active
-            offset = (active if active in faces else faces[0]).normal * self.distance
+            offset = Vector(plane(active if active in faces else faces[0]).normal) * self.distance
         else:
             return self.apply_normal(bm)
         if offset.length_squared and len(faces) > 1:

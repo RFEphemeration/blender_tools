@@ -32,6 +32,77 @@ def clear():
     ops.delete(type='VERT')
 
 
+# A warped quad has the same oriented area for either diagonal.
+from ngon_low_poly.geometry.constraints import panel_fit
+quad = [Vector(p) for p in ((0,0,0),(2,0,0),(2,1,.2),(0,1,0))]
+fit_panel = panel_fit(quad)
+for i in (0,1):
+    a,b,c,d = quad[i:]+quad[:i]
+    area = ((b-a).cross(c-a)+(c-a).cross(d-a))*.5
+    assert (area-Vector(fit_panel.plane.normal)*fit_panel.area).length < 1e-6
+assert abs(Vector(fit_panel.plane.normal).dot(sum(quad, Vector())/4)-fit_panel.plane.offset)<1e-6
+assert 0 < fit_panel.confidence < panel_fit([(x,y,z*.1) for x,y,z in quad]).confidence < 1
+try:
+    panel_fit([(0,0,0),(1,1,0),(0,1,0),(1,0,0)])
+    raise AssertionError("Opposing area vectors cannot define a target")
+except ValueError:
+    pass
+
+ops.select_mode(type='FACE')
+for op in ('ngon_merge','ngon_translate_topology','ngon_rotate_topology','ngon_translate','ngon_rotate'):
+    for count in (1,2):
+        clear()
+        bm = mesh()
+        vs = [bm.verts.new(p) for p in ((0,0,0),(1,0,0),(2,0,0),(0,1,.1),(1,1,0),(2,1,.05))]
+        a = bm.faces.new((vs[0],vs[1],vs[4],vs[3]))
+        b = bm.faces.new((vs[1],vs[2],vs[5],vs[4]))
+        index_mesh(bm)
+        assert warped(a) and warped(b)
+        bm.faces.active = a
+        a.select_set(True)
+        if count == 2 or op == 'ngon_merge':
+            b.select_set(True)
+        target = plane(a)
+        if op == 'ngon_merge':
+            args = {'mode':'ACTIVE' if count == 1 else 'AVERAGE'}
+            if count == 2:
+                from ngon_low_poly.geometry.planes import Plane
+                target = Plane.through(panel_fit(vs[i].co for i in (0,1,2,5,4,3)).plane.normal, vs[1].co)
+        elif 'translate' in op:
+            args = {'distance':.02}
+            target = target.translated(.02)
+        else:
+            pivot = a.calc_center_median() if count==1 else sum((v.co for v in vs), Vector())/6
+            args = {'angle':.02, 'axis':(1,0,0)}
+            target = target.rotated((1,0,0), pivot, .02)
+        assert getattr(ops,op)(**args) == {'FINISHED'}, (op,count)
+        result = bm.faces.active
+        assert len(bm.faces) == (1 if op == 'ngon_merge' else 2)
+        assert all(not warped(f) for f in bm.faces if f.select)
+        assert all(abs(Vector(target.normal).dot(v.co)-target.offset)<1e-5 for v in result.verts), (op,count)
+# A warped panel at the far end of one connected strip must not be refitted.
+for rotate in (False, True):
+    clear()
+    bm = mesh()
+    rows = [[bm.verts.new((x,y,.15 if x==5 and y else 0)) for y in range(2)] for x in range(6)]
+    strip = [bm.faces.new([a[0],b[0],b[1],a[1]]) for a,b in zip(rows,rows[1:])]
+    index_mesh(bm)
+    bm.faces.active = strip[0]
+    strip[0].select_set(True)
+    original = {tuple(v.co) for v in strip[-1].verts}
+    assert warped(strip[-1])
+    # Tilt a non-coplanar end around its fixed seam.
+    for v in rows[0]:
+        v.co.z += .4
+    bm.normal_update()
+    if rotate:
+        assert ops.ngon_rotate_topology(axis=(0,1,0),angle=.01) == {'FINISHED'}
+    else:
+        assert ops.ngon_translate_topology(distance=.01) == {'FINISHED'}
+    assert any({tuple(v.co) for v in f.verts} == original and warped(f) for f in bm.faces)
+
+ops.select_mode(type='VERT')
+
 for pair in [(0, 3), (2, 4), (1, 4)]:
     clear()
     bm = mesh()

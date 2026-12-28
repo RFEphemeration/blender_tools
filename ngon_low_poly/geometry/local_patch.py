@@ -2,6 +2,8 @@
 from mathutils.geometry import normal
 from .panels import check_triangle, checked_tessellation, partition, flat, rejoin, tessellate
 from .planes import Plane
+from .constraints import panel_fit
+from .limits import PLANAR
 from .replacement import Replacement
 
 
@@ -15,7 +17,7 @@ class LocalPatch:
         self.warped = warped
         self.triangles = None
 
-    def propose(self, moves, collapse=None, *, fitted_cap=None):
+    def propose(self, moves, collapse=None, *, fitted_cap=None, soft=None):
         """Split only panels that would otherwise warp at a moved endpoint."""
         collapse = collapse or {}
         moving = set(moves).union(collapse)
@@ -37,6 +39,7 @@ class LocalPatch:
             loops = layout.rings.copy()
         supports = self.supports.copy()
         overrides = {}
+        retained = set()
         incident = {layout.face_ids[f] for v in moving for f in v.link_faces}
         for i in sorted(incident):
             face = layout.faces[i]
@@ -66,6 +69,12 @@ class LocalPatch:
                 del supports[i]
             else:
                 triangles = checked_tessellation(face, triangles, {v: v.co for v in ring}, co)
+                if soft and face in soft:
+                    fitted = panel_fit(co[v] for v in ring)
+                    if fitted.deviation <= soft[face].deviation + PLANAR:
+                        overrides[i] = fitted.plane
+                        retained.add(i)
+                        continue
                 parts = partition(ring, triangles, co, moving, keep_stationary=face in self.warped)
             # Keep selection on the piece that owns the moved edge.
             parts.sort(key=lambda piece: not moving.issubset(piece))
@@ -80,4 +89,4 @@ class LocalPatch:
         # planar parts need full validation, including self-crossing checks.
         supports.update(overrides)
         changed = {k for k, plane in overrides.items() if plane is not None}
-        return Replacement(points, loops, supports, changed)
+        return Replacement(points, loops, supports, changed, frozenset(retained))

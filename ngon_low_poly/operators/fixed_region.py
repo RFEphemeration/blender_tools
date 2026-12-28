@@ -1,6 +1,6 @@
 """Single simultaneous plane fit for selected faces and their stationary boundary."""
 from mathutils import Vector
-from ..geometry.constraints import plane
+from ..geometry.constraints import plane, rim_moves, warped_supports, check_warp
 from ..geometry.intersections import closest_intersection
 from ..geometry.limits import rotation_limit
 from ..geometry.planes import Plane
@@ -12,6 +12,8 @@ from .island_preview import TransformSession
 
 
 class RegionSession(TransformSession):
+    resolution = 'FIXED'
+
     def select_result(self, faces):
         for i in self.moving:
             faces[i].select_set(True)
@@ -26,6 +28,7 @@ class FixedRegion:
         self.original = {v: v.co.copy() for f in faces for v in f.verts}
         self.edges = {e for v in self.original for e in v.link_edges}
         self.supports = {f: plane(f) for v in self.original for f in v.link_faces}
+        self.soft = warped_supports(self.supports.keys() - set(faces))
         self.limit = rotation_limit(*faces)
         self.sessions = []
         self.minimum = bpy.context.window_manager.ngon_min_width if adaptive else 0.
@@ -46,10 +49,15 @@ class FixedRegion:
             normal = Vector(self.supports[f].normal)
             if matrix is not None:
                 normal = matrix @ normal
-            targets[f] = Plane.through(normal, positions[f.verts[0]])
+            center = sum((positions[v] for v in f.verts), Vector()) / len(f.verts)
+            targets[f] = Plane.through(normal, center)
         try:
-            moves = {v: Vector(closest_intersection(seed, [targets[f] for f in v.link_faces]))
-                     for v, seed in positions.items()}
+            if self.soft:
+                moves = rim_moves({f:targets[f] for f in self.faces}, self.soft, seeds=positions)
+                check_warp(self.soft, moves)
+            else:
+                moves = {v: Vector(closest_intersection(seed, [targets[f] for f in v.link_faces]))
+                         for v, seed in positions.items()}
         except ValueError:
             if not self.adaptive:
                 raise
@@ -62,7 +70,8 @@ class FixedRegion:
                     v.co = p
                 for f in targets:
                     f.normal_update()
-                validate_patch(self.edges, targets, {f:Vector(t.normal) for f,t in targets.items()})
+                validate_patch(self.edges, targets, {f:Vector(t.normal) for f,t in targets.items()},
+                               retained_warp=self.soft)
                 for f, width in self.widths.items():
                     check_width(f, self.minimum, width)
             except ValueError:
@@ -77,7 +86,7 @@ class FixedRegion:
             for i, width in widths.items():
                 mesh.faces[i].normal_update()
                 check_width(mesh.faces[i], self.minimum, width)
-        commit(self.bm, edit, target_normals={f.index:Vector(targets[f].normal) for f in self.faces})
+        commit(self.bm, edit, allow_existing_warp=bool(self.soft), target_normals={f.index:Vector(targets[f].normal) for f in self.faces})
 
     def split(self, positions, targets, preview):
         # Stage every affected island before committing any of them.

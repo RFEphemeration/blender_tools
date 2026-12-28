@@ -4,9 +4,8 @@ from math import isfinite
 import bmesh
 from mathutils import Vector
 from .planes import Plane
-from .constraints import average_normal, plane, fit, warped
+from .constraints import average_normal, plane, fit, warped, rim_moves, warped_supports, check_warp
 from .merge_split import fit_merge_boundary, relax_rim
-from .intersections import closest_intersection
 from mathutils.geometry import intersect_line_line_2d
 
 
@@ -34,7 +33,7 @@ def validate(bm, previous):
     validate_patch(bm.edges, bm.faces, previous)
 
 
-def validate_patch(edges, faces, previous, planar_indices=None):
+def validate_patch(edges, faces, previous, planar_indices=None, *, retained_warp=()):
     for e in edges:
         if e.calc_length() < CONTACT or (e.is_manifold and not e.is_contiguous):
             raise ValueError("Collapsed edge or inconsistent winding")
@@ -48,7 +47,7 @@ def validate_patch(edges, faces, previous, planar_indices=None):
         if len(f.verts) <= 3:
             continue
         bent = warped(f)
-        if (planar_indices is None or f.index in planar_indices) and bent:
+        if bent and f not in retained_warp and (planar_indices is None or f.index in planar_indices):
             raise ValueError("Non-planar polygon")
         axis = max(range(3), key=lambda i: abs(n[i]))
         u, v = ((1, 2), (0, 2), (0, 1))[axis]
@@ -166,13 +165,7 @@ def fit_region(faces, target, strict=False):
     except ValueError:
         if strict:
             raise
-        moves = {}
-        for v in {v for f in faces for v in f.verts}:
-            fixed = [plane(f) for f in v.link_faces if f not in faces and len(f.verts) > 3]
-            try:
-                moves[v] = closest_intersection(v.co, [target, *fixed])
-            except ValueError as exc:
-                raise ValueError(f"vertex {v.index}, {len(fixed)} neighboring planes: {exc}") from exc
+        moves = rim_moves(dict.fromkeys(faces, target), {})
         for v, point in moves.items():
             v.co = point
 
@@ -233,9 +226,16 @@ def merge_region(bm, indices, active, average, strict=False, *, strategy="fixed"
     if strategy == "hinge":
         relax_rim(bm, face, target, partial=True, seed=seed)
     elif strategy == "bridge":
-        for v in face.verts:
-            fixed = [plane(g) for g in v.link_faces if g != face and len(g.verts) > 3]
-            v.co = closest_intersection(v.co, [target, *fixed])
+        soft = warped_supports({g for v in face.verts for g in v.link_faces if g != face})
+        limit = None
+        if soft:
+            # Reject distant intersections for almost coplanar merges.
+            gap = max(abs(Vector(target.normal).dot(v.co)-target.offset) for v in face.verts)
+            limit = max(4*gap, .05*max(e.calc_length() for e in face.edges))
+        moves = rim_moves({face:target}, soft, limit=limit)
+        check_warp(soft, moves)
+        for v, point in moves.items():
+            v.co = point
     elif strategy == "translate":
         from .merge_split import translate_panels
         translate_panels(face, target)

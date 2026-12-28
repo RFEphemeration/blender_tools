@@ -63,10 +63,27 @@ def edit(rotate, amount, adaptive=True):
     assert all(e.is_manifold and e.is_contiguous for e in bm.edges)
 
 
-# No fixed intersection exists for this warped corner. Refuse without edits.
-before = [v.co.copy() for v in bm.verts]
-assert ops.ngon_translate_topology(distance=.01) == {'CANCELLED'}
-assert [v.co for v in bm.verts] == before
+# The four warped neighbors are preferences. Exercise live operators,
+# including a second invocation using the committed result.
+for rotate in (False, True):
+    for sign in (-1,1):
+        reset(original)
+        for turn in (rotate, not rotate):
+            f = bm.faces.active
+            support = plane(f)
+            amount = sign*.01
+            if turn:
+                target = support.rotated((0,1,0),f.calc_center_median(),amount)
+                result = ops.ngon_rotate_topology(axis=(0,1,0), angle=amount)
+            else:
+                target = support.translated(amount)
+                result = ops.ngon_translate_topology(distance=amount)
+            assert result == {'FINISHED'}, (turn,sign)
+            f = bm.faces.active
+            assert not warped(f) and f.select
+            assert all(abs(Vector(target.normal).dot(v.co)-target.offset)<1e-5 for v in f.verts)
+            assert all(e.is_manifold and e.is_contiguous for e in bm.edges)
+
 for adaptive in (False, True):
     for first in (0,1):
         reset(original)

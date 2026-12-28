@@ -2,7 +2,7 @@
 from itertools import combinations, islice
 from mathutils import Vector
 from .contacts import short_neighbors
-from .constraints import local_face_moves, partial_rim, warped
+from .constraints import local_face_moves, partial_rim, rim_moves, warped
 from .patch import CornerFanError
 from .limits import NarrowPanel
 from .merge_split import rim_positions
@@ -82,9 +82,17 @@ def solve_face(session, target, distance, *, failure=None):
         return session.rebuild_rotation(target)
     except ValueError as exc:
         active = session.faces[0]
+        twisted = active in session.warped or bool(session.soft)
+        if session.resolution == 'FIXED' and twisted:
+            try:
+                moves = rim_moves({active: target}, session.soft, limit=session.limit)
+                result = session.stage(session.patch.propose(moves, fitted_cap=target, soft=session.soft))
+                session.method = 'Weighted neighbors'
+                return result
+            except ValueError:
+                pass  # A real contact may still need a corner split.
         # A previous rotation can leave a fully planar but still
         # ambiguous fan of triangles around the same selected corner.
-        twisted = any(f in session.warped for v in active.verts for f in v.link_faces)
         crowded = any(len(v.link_faces) > 3 for v in active.verts)
         # A fixed-support solution can leave a tiny shelf. For rotations
         # also try moving just the rim and repartitioning its neighbors.
@@ -277,7 +285,7 @@ def merge_trial(bm, indices, active, average, strict, adaptive):
     twisted = any(warped(f) for f in neighbors)
     if not twisted or len(indices) == 2 or not adaptive:
         methods = ("translate", "relax", "partial", "hinge") if twisted else ("translate", "relax", "hinge")
-        if not twisted and any(len(g.verts) == 3 for g in neighbors):
+        if twisted or any(len(g.verts) == 3 for g in neighbors):
             methods = ("bridge", *methods)
         if len(indices) == 2:
             methods += ("common",)

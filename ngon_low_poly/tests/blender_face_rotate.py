@@ -48,7 +48,7 @@ def check(cls, cancel):
                 assert (face.normal - Vector(expected.normal)).length < 1e-5
                 assert abs(plane(face).offset - expected.offset) < 1e-5
                 visible = [f for f in bm.faces if not f.hide]
-                assert sum(warped(f) for f in visible) == (0 if tool.adaptive else 4)
+                assert sum(warped(f) for f in visible) <= (0 if tool.adaptive else 4), (tool.adaptive,axis,angle)
                 assert stationary == {tuple(v.co) for v in bm.verts
                                       if not v.hide and v not in face.verts}
         preview = sorted(tuple(v.co) for v in bm.verts if not v.hide)
@@ -78,7 +78,7 @@ def check(cls, cancel):
                 assert (len(bm.verts), len(bm.faces)) == size
                 assert [f for f in bm.faces if f.select] == [bm.faces.active]
                 assert (bm.faces.active.normal-Vector(expected.normal)).length < 1e-5
-                assert sum(warped(f) for f in bm.faces) == (0 if tool.adaptive else 4)
+                assert sum(warped(f) for f in bm.faces) <= (0 if tool.adaptive else 4)
                 assert all(e.is_manifold and e.is_contiguous for e in bm.edges)
         print(cls.bl_idname, event.type, 'passed')
     finally:

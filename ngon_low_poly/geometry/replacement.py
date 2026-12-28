@@ -27,6 +27,7 @@ class Replacement:
     loops: dict
     supports: dict
     check_faces: set
+    retained_warp: frozenset = frozenset()
 
     def absorb_slivers(self, minimum=0.):
         """Remove only generated fragments, before area and width checks."""
@@ -72,7 +73,8 @@ class Replacement:
         if any(not v.is_manifold for v in verts) or (closed and
                 any(not e.is_manifold for e in edges)):
             raise ValueError("Invalid corner fan")
-        validate_patch(edges, (faces[k] for k in self.check_faces), {})
+        validate_patch(edges, (faces[k] for k in self.check_faces), {},
+                       retained_warp={faces[k] for k in self.retained_warp})
 
     def build(self, bm, *, closed):
         """Stage a disconnected candidate. A failed check leaves no geometry."""
@@ -94,17 +96,20 @@ class Replacement:
             raise
 
 
-def supported_replacement(points, loops, planes, targets, *, reconcile):
+def supported_replacement(points, loops, planes, targets, *, reconcile, affected=None):
     """Plane-driven edits constrain every fragment of a changed surface."""
     supports = {}
     for key in loops:
         index = source_index(key)
         supports[key] = targets[index] if index in targets else planes[index]
-    if reconcile:
-        # Clipping warped input may miss the original median planes.
+    if reconcile and (affected is None or affected):
+        # Refit only the affected warped patch when its extent is known.
         constraints = [[] for _ in points]
         for key, ids in loops.items():
             for j in ids:
                 constraints[j].append(supports[key])
-        points = [closest_intersection(p, group) for p, group in zip(points, constraints)]
+        moving = None if affected is None else {j for k,ids in loops.items()
+                                                if source_index(k) in affected for j in ids}
+        points = [closest_intersection(p, group) if moving is None or i in moving else p
+                  for i,(p,group) in enumerate(zip(points, constraints))]
     return Replacement(points, loops, supports, set(loops))

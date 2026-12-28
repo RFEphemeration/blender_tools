@@ -25,6 +25,8 @@ class RotationSession(TransformSession):
         super().__init__(bm, active)
         self.limit = rotation_limit(active)
         self.section_cache = {}
+        self.soft = {g: self.panel_fits[g] for v in active.verts for g in v.link_faces
+                     if g != active and g in self.warped}
         # The trim retry rebuilds the entire island from its supporting planes.
         self.trim_safe = all(e.calc_length() >= PLANAR for e in self.edges)
         self.solid = None
@@ -266,22 +268,8 @@ class RotationSession(TransformSession):
             else:
                 return self.build(points, faces, target)
         if self.solid:
-            points, faces = self.solid.cut(target)
-        else:
-            points, faces = self.layout.rebuild(self.planes, target)
-            try:
-                return self.build_layout(points, faces, target)
-            except ValueError:
-                if len(points) != len(self.layout.points):
-                    raise  # split children no longer have the original contact IDs
-                for trial, loops in follow_rim_contact(points, faces, self.layout.rings, self.supports, target):
-                    try:
-                        self.check_travel(trial, self.limit, set(loops[0]))
-                        return self.build(trial, loops, target)
-                    except ValueError:
-                        continue
-                raise
-        return self.build(points, faces, target)
+            return self.build(*self.solid.cut(target), target)
+        return self.resolve_layout(*self.layout.rebuild(self.planes, target), target)
 
     def generate(self, target, distance=None):
         self.method = 'Fixed planes'
@@ -329,20 +317,24 @@ class RotationSession(TransformSession):
         if 0 not in faces:
             raise ValueError("Rotation collapsed the selected face")
         self.check_travel(points, self.limit, set(faces[0]))
-        if not self.solid:
-            try:
-                return self.build_layout(points, faces, target)
-            except ValueError:
-                if len(points) != len(self.layout.points):
-                    raise  # split children no longer have the original contact IDs
-                for trial, loops in follow_rim_contact(points, faces, self.layout.rings, self.supports, target):
-                    try:
-                        self.check_travel(trial, self.limit, set(loops[0]))
-                        return self.build(trial, loops, target)
-                    except ValueError:
-                        continue
-                raise
-        return self.build(points, faces, target)
+        if self.solid:
+            return self.build(points, faces, target)
+        return self.resolve_layout(points, faces, target)
+
+    def resolve_layout(self, points, faces, target):
+        """Both translations and rotations can cross two rim contacts."""
+        try:
+            return self.build_layout(points, faces, target)
+        except ValueError:
+            if len(points) != len(self.layout.points):
+                raise  # Split children no longer have the original contact IDs.
+            for trial, loops in follow_rim_contact(points, faces, self.layout.rings, self.supports, target):
+                try:
+                    self.check_travel(trial, self.limit, set(loops[0]))
+                    return self.build(trial, loops, target)
+                except ValueError:
+                    continue
+            raise
 
 
 class FaceRotateTopology(RegionRotation, IslandPreview, FaceRotationDrag, bpy.types.Operator):

@@ -4,7 +4,7 @@ import bmesh
 from . import gesture
 from .repair import offer_repair
 from .common import MeshEdit, selected, check_mesh, refresh_coordinates
-from ..geometry.constraints import affected_vertices, fit, warped, local_face_moves
+from ..geometry.constraints import affected_vertices, fit, warped_supports, rim_moves
 from ..geometry.limits import last_valid
 from ..geometry.topology import index_mesh, validate_patch
 
@@ -13,8 +13,8 @@ class FaceLocalFit:
     """A local alternative when the original neighboring planes conflict."""
     def capture_geometry(self):
         super().capture_geometry()
-        self.twisted = {f for v in self.face.verts for f in v.link_faces
-                        if f != self.face and warped(f)}
+        self.twisted = warped_supports({f for v in self.face.verts for f in v.link_faces
+                                        if f != self.face})
 
     def try_amount(self, value):
         if super().try_amount(value):
@@ -23,15 +23,14 @@ class FaceLocalFit:
             return False
         self.restore()
         try:
-            moves = local_face_moves(self.face, self.target(self.face), self.twisted,
-                                     self.travel_limit(self.face))
+            moves = rim_moves({self.face: self.target(self.face)}, self.twisted,
+                              limit=self.travel_limit(self.face))
             for v, co in moves.items():
                 v.co = co
             touched = {f for v in moves for f in v.link_faces}
             for f in touched:
                 f.normal_update()
-            validate_patch(self.edges, touched, self.normals,
-                           {f.index for f in touched - self.twisted})
+            validate_patch(self.edges, touched, self.normals, retained_warp=self.twisted)
             return True
         except ValueError:
             return False

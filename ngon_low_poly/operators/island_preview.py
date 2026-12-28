@@ -13,7 +13,7 @@ from ..geometry.patch import CornerLayout
 from ..geometry.limits import PLANAR, check_width, panel_width
 from ..geometry.solid import supports_island
 from ..geometry.replacement import discard, source_index, supported_replacement
-from ..geometry.constraints import plane, warped
+from ..geometry.constraints import plane, warped_supports, affected_vertices
 
 
 def attribute_layers(elements):
@@ -79,8 +79,10 @@ class IslandSession:
         self.selected = [elem for elem in self.elements if elem.select]
         self.history = list(bm.select_history)
         self.old_active = bm.faces.active
-        self.planes = {f: plane(f) for f in self.faces}
-        self.warped = {f for f in self.faces if warped(f)}
+        self.panel_fits = warped_supports(self.faces)
+        self.warped = set(self.panel_fits)
+        self.planes = {f: self.panel_fits[f].plane if f in self.warped else plane(f)
+                       for f in self.faces}
         self.preview = []
         self.supports = [self.planes[f] for f in self.faces]
         self.closed = all(e.is_manifold for e in self.edges)
@@ -89,8 +91,24 @@ class IslandSession:
         targets = {self.active_index: target}
         if overrides:
             targets.update(overrides)
+        # A fixed-plane edit should never refit distant warped surfaces.
+        affected = None
+        if self.warped and getattr(self, 'resolution', None) == 'FIXED':
+            if not hasattr(self, 'affected_panels'):
+                nearby = affected_vertices(v for i in targets for v in self.faces[i].verts)
+                self.affected_panels = {self.layout.face_ids[f] for f in self.warped
+                                        if any(v in nearby for v in f.verts)}
+            affected = self.affected_panels
         candidate = supported_replacement(points, faces, self.supports, targets,
-                                          reconcile=bool(self.warped))
+                                          reconcile=bool(self.warped), affected=affected)
+        if affected is not None:
+            for f in self.warped:
+                i = self.layout.face_ids[f]
+                if i in affected or i not in faces:
+                    continue
+                if (tuple(faces[i]) == self.layout.rings[i] and
+                        all(tuple(points[j]) == self.layout.points[j] for j in faces[i])):
+                    candidate.check_faces.discard(i)
         return self.stage(candidate)
 
     def stage(self, candidate):

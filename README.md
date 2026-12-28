@@ -123,17 +123,27 @@ edit it or cancel. Enter cannot accept a shorter move by mistake.
 
 ### Fixed planes
 
-G and R transform the selected face planes, keeping unselected supporting
-planes fixed. On a group, G uses the active normal. R uses the chosen
-pivot and axis. The rigid transform supplies a starting point where an
-intersection leaves freedom to slide. At a constrained corner the plane
-intersection determines the result.
+G and R transform the selected face planes. On a group, G uses the
+active normal. R uses the chosen pivot and axis. At a constrained corner
+the plane intersection determines the result.
+
+Merge, G and R use a representative plane for a warped n-gon. Its normal
+is the normalized sum of oriented triangle area vectors. Interior edges
+cancel, so changing the diagonal gives the same direction. The plane
+passes through the mean of the polygon's vertices. A collapsed or folded
+boundary with cancelling area vectors has no reliable direction.
+
+The solver tries exact intersections first. When those conflict, the
+local fit keeps the target and planar neighboring n-gons fixed. Warped
+neighbors influence corner positions less as their deviation grows
+relative to face size. Triangles can hinge. An already warped neighbor
+may stay warped, and a topology-enabled edit can split a panel when the
+intact fit fails. **Lock Neighbor Normals** keeps merge constraints strict.
 
 Adaptive single-face moves can trim or extend neighbors, split corners,
 and exchange contacts. If a direct move fails, a bounded retry can resolve
-an initial corner split before continuing. The solver no longer creates
-shelves or falls back to bending neighboring faces. At some contacts and
-on warped input this can limit or block movement.
+an initial corner split before continuing. The solver stops when continuing
+would require a shelf or an invalid surface.
 
 Hold Ctrl during adaptive face translation or a planar cut to snap the
 moving plane to a nearby vertex contact. The header shows a successful snap.
