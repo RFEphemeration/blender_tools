@@ -128,32 +128,79 @@ function changed(){
  updateStatus()
  if($('#live').checked)preview()
 }
+function entry([stage,enabled,fields]){
+ return {stage,enabled,...Object.fromEntries(fields.map(([key,,value])=>[key,value]))}
+}
+function defaults(){
+ const steps=stages.map(entry)
+ const dissolve=steps.find(x=>x.stage==='Limited dissolve')
+ steps.splice(steps.findIndex(x=>x.stage==='Make planar')+1,0,{...dissolve,angle:0.1})
+ return steps
+}
+function revise(index){
+ build()
+ $('#stages').children[index]?.scrollIntoView({block:'nearest'})
+ changed()
+}
+function move(from,to){
+ if(from===to)return
+ recipe.splice(to,0,recipe.splice(from,1)[0])
+ revise(to)
+}
+let dragging=null
 function build(){
- recipe={enabled:stages.map(s=>s[1])}
  $('#stages').replaceChildren()
- stages.forEach(([name,enabled,fields],i)=>{
+ $('#add').disabled=recipe.length>=24
+ recipe.forEach((item,i)=>{
+  const {stage:name,enabled}=item
+  const fields=stages.find(s=>s[0]===name)[2]
   const group=el('section',$('#stages'),'stage'+(enabled?'':' off'))
   const title=el('div',group,'stageTitle')
-  el('span',title,'step',String(i+1).padStart(2,'0'))
+  const grip=el('span',title,'step',String(i+1).padStart(2,'0'))
+  grip.draggable=true
+  grip.title='Drag to reorder'
+  grip.ondragstart=e=>{dragging=i;e.dataTransfer.setData('text/plain',String(i))}
+  grip.ondragend=()=>{dragging=null}
+  group.ondragover=e=>{
+   if(dragging===null)return
+   e.preventDefault()
+   group.dataset.drop=dragging<i?'below':dragging>i?'above':''
+  }
+  group.ondragleave=e=>{if(!group.contains(e.relatedTarget))delete group.dataset.drop}
+  group.ondrop=e=>{
+   if(dragging===null)return
+   e.preventDefault()
+   move(dragging,i);dragging=null
+  }
   const label=el('label',title,'',name)
   const toggle=el('input',label);toggle.type='checkbox';toggle.checked=enabled
   toggle.onchange=()=>{
-    recipe.enabled[i]=toggle.checked
+    item.enabled=toggle.checked
     group.classList.toggle('off',!toggle.checked);changed()
   }
+  const actions=el('div',title,'actions')
+  function action(symbol,description,fn,disabled=false){
+   const b=el('button',actions,'',symbol)
+   b.title=description+' '+name;b.setAttribute('aria-label',b.title)
+   b.onclick=fn;b.disabled=disabled
+  }
+  action('↑','Move up',()=>move(i,i-1),i===0)
+  action('↓','Move down',()=>move(i,i+1),i===recipe.length-1)
+  action('⧉','Duplicate',()=>{recipe.splice(i+1,0,{...item});revise(i+1)},recipe.length>=24)
+  action('×','Remove',()=>{recipe.splice(i,1);revise(i)})
   const body=el('div',group,'fields')
-  for(const [key,text,value,min,max,step,unit] of fields){
+  for(const [key,text,,min,max,step,unit] of fields){
    const field=el('label',body,'field',text)
    const box=el('span',field,'value'), num=el('input',box)
    num.type='number';box.append(unit)
    const slider=el('input',body);slider.type='range'
    for(const input of [num,slider]){
-    Object.assign(input,{min,max,step,value});input.setAttribute('aria-label',name+' '+text+(input===num?' value':''))
+    Object.assign(input,{min,max,step,value:item[key]});input.setAttribute('aria-label',name+' '+text+(input===num?' value':''))
    }
    function sync(){
     num.value=slider.value
-    recipe[key]=+slider.value
-    slider.style.setProperty('--fill',100*(recipe[key]-min)/(max-min)+'%')
+    item[key]=+slider.value
+    slider.style.setProperty('--fill',100*(item[key]-min)/(max-min)+'%')
     updateStatus()
    }
    slider.oninput=sync
@@ -165,13 +212,22 @@ function build(){
  })
 }
 $('#reset').innerHTML=icon('reset',14)+'Reset'
-$('#reset').onclick=()=>{build();changed()}
+$('#reset').onclick=()=>{recipe=defaults();build();changed()}
 $('#run').onclick=preview
 $('#live').onchange=changed
 $('#export').innerHTML=icon('download')+'Export all'
 $('#export').download='planar-models.zip'
 const init=await (await fetch('/recipe')).json()
 stages=init.stages
+recipe=defaults()
+for(const [name] of stages)$('#add').add(new Option(name,name))
+$('#add').onchange=e=>{
+ const stage=stages.find(s=>s[0]===e.target.value)
+ if(!stage)return
+ recipe.push({...entry(stage),enabled:true})
+ e.target.value=''
+ revise(recipe.length-1)
+}
 $('#folder').innerHTML=icon('folder',17)
 $('#folder').append(init.folder)
 build()

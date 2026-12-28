@@ -1,4 +1,5 @@
 """Exercise the real Blender worker and export without project fixtures."""
+import json
 import shutil
 import subprocess
 import sys
@@ -18,16 +19,23 @@ def smoke(blender):
                         "bpy.ops.mesh.primitive_torus_add(major_segments=18, minor_segments=12); "
                         f"bpy.ops.wm.save_as_mainfile(filepath={str(source)!r})"], check=True)
         original = source.read_bytes()
-        recipe = {field[0]: field[2] for stage in STAGES for field in stage[2]}
-        for enabled in ([False] * len(STAGES), [stage[1] for stage in STAGES]):
-            settings = checked(dict(recipe, enabled=enabled))
+        recipe = [dict(stage=name, enabled=enabled, **{a[0]: a[2] for a in fields})
+                  for name, enabled, fields in STAGES]
+        recipe.insert(6, dict(recipe[4], angle=0.1))
+        for steps in ([], recipe, [recipe[1], recipe[0]]):
+            settings = checked(steps)
+            assert settings == steps
             result = build(blender, [str(source)], root, settings)
             model = result["models"][0]
             assert "error" not in model, model.get("error")
-            assert (model["before"]["stats"] != model["after"]["stats"]) == any(enabled)
+            assert (model["before"]["stats"] != model["after"]["stats"]) == bool(steps)
             folder = root / result["run"]
             with zipfile.ZipFile(folder / "models.zip") as archive:
-                assert "recipe.json" in archive.namelist()
+                assert json.loads(archive.read("recipe.json")) == steps
+                if steps == recipe:
+                    assert model["after"]["stats"]["ngons"] > 0
+                elif steps:
+                    assert model["after"]["stats"]["faces"] == 18 * 12 * 4 * 2
                 assert archive.read("sample-planar.blend") == (folder / "0.blend").read_bytes()
             assert source.read_bytes() == original
 

@@ -11,3 +11,5 @@ Releasing a slider rebuilds the batch in background Blender. Disable Auto previe
 Use small batches of static visible meshes. Inspect exported copies for warped faces, thin parts, intersections and external file links. The viewer displays mesh data without final materials or render effects.
 
 Run `python prototypes/planar_lab/test_lab.py` with Blender on PATH or pass the executable as the first argument.
+
+Use **Add step** to append a stage. Drag its number or use the arrows to reorder. Duplicate copies the settings independently. Remove deletes that step. Reset restores the starting recipe, including Limited dissolve at 12.9 degrees, Make planar, then a second Limited dissolve at 0.1 degrees. The ZIP recipe stores the ordered steps, including disabled ones. Up to 24 steps are supported.

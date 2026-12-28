@@ -32,43 +32,66 @@ def snapshot(objects):
     return dict(points=coords, edges=edges, triangles=triangles, stats=metrics)
 
 
-def edit(obj, config, warnings):
+def edit(obj, recipe, warnings):
     ops = bpy.ops.mesh
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
-    bpy.ops.object.mode_set(mode='EDIT')
-    ops.select_all(action='SELECT')
-    enabled = config['enabled']
+    editing = False
 
     def run(op, **kwargs):
         if 'FINISHED' not in op(**kwargs):
             raise ValueError(f"{obj.name}: {op.idname()} failed")
 
     try:
-        if enabled[0]:
-            run(ops.quads_convert_to_tris, quad_method='BEAUTY', ngon_method='BEAUTY')
-        if enabled[1]:
-            run(ops.subdivide, number_cuts=config['cuts'])
-        if enabled[2] and config['noise']:
-            run(bpy.ops.transform.vertex_random, offset=config['noise'], seed=config['seed'])
-        if enabled[3] and config['ratio'] < 100:
-            run(ops.decimate, ratio=config['ratio']/100)
-        ops.select_all(action='SELECT')
-        if enabled[4]:
-            run(ops.dissolve_limited, angle_limit=radians(config['angle']))
-        ops.select_all(action='SELECT')
-        if enabled[5]:
-            run(ops.face_make_planar, repeat=config['iterations'])
+        for config in recipe:
+            if not config['enabled']:
+                continue
+            stage = config['stage']
+            if stage != 'Planar simplify':
+                if not editing:
+                    bpy.ops.object.mode_set(mode='EDIT')
+                    editing = True
+                ops.select_all(action='SELECT')
+            if stage == 'Triangulate':
+                run(ops.quads_convert_to_tris, quad_method='BEAUTY', ngon_method='BEAUTY')
+            elif stage == 'Subdivide':
+                bm = bmesh.from_edit_mesh(obj.data)
+                cuts = config['cuts']
+                bound = len(bm.verts) + cuts*len(bm.edges) + cuts**2*len(bm.faces)
+                if bound > 100000:
+                    raise ValueError("Preview too large. Reduce cuts or remove subdivision.")
+                run(ops.subdivide, number_cuts=cuts)
+            elif stage == 'Randomize' and config['noise']:
+                run(bpy.ops.transform.vertex_random, offset=config['noise'], seed=config['seed'])
+            elif stage == 'Decimate' and config['ratio'] < 100:
+                run(ops.decimate, ratio=config['ratio']/100)
+            elif stage == 'Limited dissolve':
+                run(ops.dissolve_limited, angle_limit=radians(config['angle']))
+            elif stage == 'Make planar':
+                run(ops.face_make_planar, repeat=config['iterations'])
+            if stage in ('Make planar', 'Planar simplify'):
+                if editing:
+                    bpy.ops.object.mode_set(mode='OBJECT')
+                    editing = False
+                fit(obj, config, warnings)
     finally:
-        bpy.ops.object.mode_set(mode='OBJECT')
+        if editing:
+            bpy.ops.object.mode_set(mode='OBJECT')
         obj.select_set(False)
+    if not obj.data.polygons:
+        raise ValueError(f"{obj.name}: all faces removed")
+    for face in obj.data.polygons:
+        face.use_smooth = False
+
+
+def fit(obj, config, warnings):
     bm = bmesh.new()
     try:
         bm.from_mesh(obj.data)
         index_mesh(bm)
         if not bm.faces:
             raise ValueError(f"{obj.name}: all faces removed")
-        if enabled[5] and any(warped(f) for f in bm.faces):
+        if config['stage'] == 'Make planar' and any(warped(f) for f in bm.faces):
             # A failed exact fit leaves the native preview available for inspection.
             trial = bm.copy()
             try:
@@ -81,7 +104,7 @@ def edit(obj, config, warnings):
                 warnings.append(f"{obj.name}: exact planar fit unavailable")
             finally:
                 trial.free()
-        if enabled[6]:
+        if config['stage'] == 'Planar simplify':
             initial = stats(bm)
             goals = Goals(max(4,round(len(bm.verts)*config['vertices']/100)),
                           max(1,round(initial['normals']*config['directions']/100)), radians(.1),
@@ -90,8 +113,6 @@ def edit(obj, config, warnings):
                 plan(bm, goals)
             except ValueError as exc:
                 warnings.append(f"{obj.name}: Simplify skipped ({exc})")
-        for f in bm.faces:
-            f.smooth = False
         bm.to_mesh(obj.data)
         obj.data.update()
     finally:
@@ -112,7 +133,7 @@ def convert(path, out, config):
                                                             obj.data.polygons) for x in seq)):
             raise ValueError(f"{obj.name}: use a visible static mesh without modifiers or hidden elements")
     before = snapshot(objects)
-    if len(before['points'])*(config['cuts']+1 if config['enabled'][1] else 1)**2 > 100000:
+    if len(before['points']) > 100000:
         raise ValueError("Preview too large. Reduce cuts or disable subdivision.")
     warnings = []
     bpy.ops.object.select_all(action='DESELECT')

@@ -14,20 +14,25 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 STAGES = json.loads((HERE/'recipe.json').read_text(encoding='utf8'))
-FIELDS = {key:(low,high,step) for _,_,args in STAGES for key,_,_,low,high,step,_ in args}
+FIELDS = {name: args for name, _, args in STAGES}
 LOCK = threading.Lock()
 
 
 def checked(recipe):
-    flags = recipe['enabled']
-    if type(flags) != list or len(flags)!=len(STAGES) or not all(type(v)==bool for v in flags):
-        raise ValueError('Invalid stages')
-    result = dict(enabled=flags)
-    for k,(lo,hi,step) in FIELDS.items():
-        v = recipe[k]
-        if type(v) not in (int,float) or not lo <= v <= hi:
-            raise ValueError('Invalid '+k)
-        result[k] = int(v) if step==1 else v
+    if not isinstance(recipe, list) or len(recipe) > 24:
+        raise ValueError('Invalid recipe')
+    result = []
+    for entry in recipe:
+        name = entry['stage']
+        if name not in FIELDS or type(entry['enabled']) is not bool:
+            raise ValueError('Invalid stage')
+        item = dict(stage=name, enabled=entry['enabled'])
+        for key, _, _, low, high, step, _ in FIELDS[name]:
+            value = entry[key]
+            if type(value) not in (int, float) or not low <= value <= high:
+                raise ValueError('Invalid ' + key)
+            item[key] = int(value) if step == 1 else value
+        result.append(item)
     return result
 
 
@@ -93,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             length = int(self.headers.get('Content-Length',0))
-            if not 0<length<=2048:
+            if not 0<length<=8192:
                 raise ValueError('Invalid body')
             recipe = checked(json.loads(self.rfile.read(length)))
         except (ValueError,TypeError,KeyError):
