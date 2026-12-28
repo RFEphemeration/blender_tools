@@ -1,6 +1,6 @@
 """Run once per recipe inside a factory-startup Blender background process."""
 import json
-from math import radians
+from math import radians, degrees
 from pathlib import Path
 import sys
 import traceback
@@ -134,6 +134,92 @@ def fit(obj, config, warnings):
         bm.free()
 
 
+def island_routes(bm, recipe):
+    """Classify once from input dihedrals, ignoring wire angles."""
+    unseen = set(bm.verts)
+    for seed in bm.verts:
+        if seed not in unseen:
+            continue
+        unseen.remove(seed)
+        verts = [seed]
+        bends = []
+        for v in verts:
+            for e in v.link_edges:
+                other = e.other_vert(v)
+                if other in unseen:
+                    unseen.remove(other)
+                    verts.append(other)
+                if e.is_manifold and v == e.verts[0]:
+                    angle = degrees(e.calc_face_angle())
+                    bends.append(min(angle, abs(angle-90)))
+        cache = {}
+        route = []
+        for i, step in enumerate(recipe):
+            if not step['enabled']:
+                continue
+            scope = step.get('scope','all')
+            if scope != 'all':
+                tol = step['tolerance']
+                if tol not in cache:
+                    cache[tol] = sum(x <= tol+1e-4 for x in bends)
+                boxy = bool(bends) and 100*cache[tol] >= step['share']*len(bends)
+                if boxy != (scope=='boxy'):
+                    continue
+            route.append(i)
+        yield verts, tuple(route)
+
+
+def routed_edit(obj, recipe, warnings, counts):
+    if not any(s['enabled'] and s.get('scope','all')!='all' for s in recipe):
+        edit(obj,recipe,warnings)
+        return
+    source = bmesh.new()
+    combined = bmesh.new()
+    try:
+        source.from_mesh(obj.data)
+        index_mesh(source)
+        groups = {}
+        # Keep connected wires with their anchors when separating the mesh.
+        routes = {}
+        for verts, route in island_routes(source, recipe):
+            if not any(v.link_faces for v in verts):
+                continue
+            for i in route:
+                counts[i] += 1
+            counts[-1] += 1
+            for v in verts:
+                routes[v] = route
+        wire_route = tuple(i for i,s in enumerate(recipe) if s['enabled'] and
+                           s['stage']=='Clean geometry' and s.get('scope','all')=='all')
+        for v in source.verts:
+            groups.setdefault(routes.get(v,wire_route),set()).add(v.index)
+        if len(groups)<=1:
+            edit(obj,[recipe[i] for i in next(iter(groups),())],warnings)
+            return
+        for route, indices in groups.items():
+            part = source.copy()
+            mesh = obj.data.copy()
+            try:
+                bmesh.ops.delete(part,geom=[v for v in part.verts if v.index not in indices],context='VERTS')
+                part.to_mesh(mesh)
+                original = obj.data
+                obj.data = mesh
+                try:
+                    if route:
+                        edit(obj,[recipe[i] for i in route],warnings)
+                    combined.from_mesh(mesh)
+                finally:
+                    obj.data = original
+            finally:
+                part.free()
+                bpy.data.meshes.remove(mesh)
+        combined.to_mesh(obj.data)
+        obj.data.update()
+    finally:
+        source.free()
+        combined.free()
+
+
 def convert(path, out, config):
     bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
     if bpy.context.mode == 'EDIT_MESH':
@@ -152,11 +238,12 @@ def convert(path, out, config):
     if len(before['points']) > 100000:
         raise ValueError("Preview too large. Reduce cuts or disable subdivision.")
     warnings = []
+    counts = [0]*(len(config)+1)
     bpy.ops.object.select_all(action='DESELECT')
     for obj in objects:
         if obj.data.users > 1:
             obj.data = obj.data.copy()
-        edit(obj, config, warnings)
+        routed_edit(obj, config, warnings, counts)
     after = snapshot(objects, limit)
     if after['stats']['open'] > before['stats']['open']:
         warnings.append('New boundary or non-manifold edges')
@@ -173,7 +260,7 @@ def convert(path, out, config):
             view.view_rotation = (-offset).to_track_quat('-Z','Y')
             view.view_perspective = 'ORTHO'
     bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True, compress=True, relative_remap=True)
-    return dict(before=before, after=after, warnings=warnings)
+    return dict(before=before, after=after, warnings=warnings, counts=counts)
 
 
 if __name__ == '__main__':

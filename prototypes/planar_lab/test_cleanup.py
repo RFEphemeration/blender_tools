@@ -46,3 +46,22 @@ assert result['stats']['faces']==1
 _,result = check(square+[(.5,-1,-1),(.5,2,-1),(.5,.5,1)],quad+[(4,5,6)])
 assert len(result['points'])==7 and 'contact' in result['issues']['flags'].values()
 print("Cleanup tests passed")
+
+from worker import routed_edit
+bpy.ops.mesh.primitive_cube_add()
+box = bpy.context.object
+bpy.ops.mesh.primitive_torus_add(location=(4,0,0),major_segments=18,minor_segments=12)
+ring = bpy.context.object
+box.select_set(True)
+bpy.context.view_layer.objects.active = box
+bpy.ops.object.join()
+counts = [0,0,0,0]
+steps = [dict(stage='Randomize',enabled=True,noise=.2,seed=1,scope='boxy',tolerance=6,share=80),
+         dict(stage='Triangulate',enabled=True,scope='boxy',tolerance=6,share=80),
+         dict(stage='Subdivide',cuts=1,enabled=True,scope='other',tolerance=6,share=80)]
+routed_edit(box,steps,[],counts)
+assert counts == [1,1,1,2], counts
+assert sum(len(p.vertices)==3 for p in box.data.polygons)==12
+assert sum(len(p.vertices)==4 for p in box.data.polygons)==864
+assert not box.data.validate()
+print('Mixed island filters passed')

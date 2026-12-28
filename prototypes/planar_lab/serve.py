@@ -32,6 +32,13 @@ def checked(recipe):
             if type(value) not in (int, float) or not low <= value <= high:
                 raise ValueError('Invalid ' + key)
             item[key] = int(value) if step == 1 else value
+        if 'scope' in entry:
+            scope = entry['scope']
+            tolerance, share = entry['tolerance'], entry['share']
+            if (scope not in ('all','boxy','other') or type(tolerance)!=int or
+                    not 0<=tolerance<=30 or type(share)!=int or not 0<=share<=100):
+                raise ValueError('Invalid island filter')
+            item.update(scope=scope, tolerance=tolerance, share=share)
         result.append(item)
     return result
 

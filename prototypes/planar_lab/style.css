@@ -92,3 +92,6 @@ main.focus .card:not(.expanded){display:none}
 .diagnostics{display:none;flex-wrap:wrap;gap:4px 10px;padding:6px 12px;font-size:12px;background:#191b20}
 .issues .diagnostics{display:flex}
 .contact{color:#78d0ab}.invalid{color:#ff696d}.overlap{color:#ec85ff}.sliver{color:#ffca46}.warp{color:#64cdfb}
+
+.target select,.library select,.library input{background:#13161a;color:#ccd7dc;border:1px solid #393e44;border-radius:5px;font:12px system-ui;padding:4px}
+.routes{font-size:12px;color:#96dfc8;cursor:help}

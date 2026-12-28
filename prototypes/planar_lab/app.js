@@ -74,6 +74,11 @@ function display(data){
   el('div',top,'spacer')
   if(m.error){el('div',card,'pending',m.error);return}
   successes++
+  if(m.counts?.at(-1)){
+   const badge=el('span',top,'routes',m.counts.at(-1)+' islands')
+   badge.title=recipe.flatMap((s,j)=>s.enabled&&s.scope!=='all'?
+    [(j+1)+' '+s.stage+' ('+s.scope+') — '+m.counts[j]+' / '+m.counts.at(-1)]:[]).join('\n')
+  }
   if(m.warnings.length){
    const w=el('span',top,'warning')
    w.innerHTML=icon('warn',14)
@@ -138,7 +143,7 @@ function changed(){
  if($('#live').checked)preview()
 }
 function entry([stage,enabled,fields]){
- return {stage,enabled,...Object.fromEntries(fields.map(([key,,value])=>[key,value]))}
+ return {stage,enabled,scope:'all',tolerance:6,share:80,...Object.fromEntries(fields.map(([key,,value])=>[key,value]))}
 }
 function defaults(){
  const steps=stages.map(entry)
@@ -201,7 +206,15 @@ function build(){
   action('⧉','Duplicate',()=>{recipe.splice(i+1,0,{...item});revise(i+1)},recipe.length>=24)
   action('×','Remove',()=>{recipe.splice(i,1);revise(i)})
   const body=el('div',group,'fields')
-  for(const [key,text,,min,max,step,unit] of fields){
+  const target=el('label',body,'field target','Apply to')
+  const scope=el('select',target)
+  for(const [key,title] of Object.entries({all:'All islands',boxy:'Boxy',other:'Other'}))scope.add(new Option(title,key))
+  scope.value=item.scope
+  scope.onchange=()=>{item.scope=scope.value;revise(i)}
+  const filters=item.scope==='all'?[]:[
+   ['tolerance','Near 0° or 90°',6,0,30,1,'°'],
+   ['share','Boxy if at least',80,0,100,1,'%']]
+  for(const [key,text,,min,max,step,unit] of [...filters,...fields]){
    const field=el('label',body,'field',text)
    if(key==='repair'){
     const check=el('input',field);check.type='checkbox';check.checked=!!item[key]
