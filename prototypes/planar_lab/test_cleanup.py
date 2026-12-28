@@ -90,3 +90,30 @@ assert test_mix(square+[(1,0,1),(1,1,1)],quad+[(1,4,5,2)],(0,0,100)) == [0,2,0]
 assert test_mix(square+[(2,0,0),(2,1,0),(3,0,0),(3,1,0)],
                 quad+[(1,4,5,2),(4,6,7,5)],(50,50,0)) == [2,2,0]
 print("Mix tests passed")
+
+from touchup import features, touchup
+
+
+def inspect_panel(points):
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new((x,y,0)) for x,y in points])
+    index_mesh(bm)
+    result = features(bm)
+    bm.free()
+    return result['concave']
+
+
+assert inspect_panel([(0,0),(1,0),(2,0),(2,1),(1,1),(0,1)])==0
+assert inspect_panel([(0,0),(1,.01),(2,0),(2,1),(1,1),(0,1)])==0
+assert inspect_panel([(0,0),(1,.5),(2,0),(2,1),(1,1),(0,1)])==1
+bm = bmesh.new()
+v = [bm.verts.new(p) for p in square]
+bm.faces.new([v[0],v[1],v[2]])
+bm.faces.new([v[0],v[2],v[3]])
+index_mesh(bm)
+settings = dict(budget=1, travel=0, bend=40, concavity=100)
+# Preserve seam edges.
+bm.edges.get((v[0],v[2])).seam = True
+assert not touchup(bm,settings)
+bm.free()
+print("Reference tests passed")

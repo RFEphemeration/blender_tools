@@ -106,3 +106,5 @@ main.focus .card:not(.expanded){display:none}
 
 .composition{display:flex;flex-wrap:wrap;gap:12px;padding:0 16px 12px;font-size:12px;font-variant-numeric:tabular-nums}
 .ngons{color:#96e6c2}.tris{color:#ffcd86}.quads{color:#9fcaff}
+
+.reference{font-size:12px;line-height:1.45;margin:10px 0 0 31px;color:#a8b9be}

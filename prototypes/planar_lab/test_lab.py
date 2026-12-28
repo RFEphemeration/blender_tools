@@ -22,7 +22,9 @@ def smoke(blender):
         recipe = [dict(stage=name, enabled=enabled, **{a[0]: a[2] for a in fields})
                   for name, enabled, fields in STAGES]
         recipe.insert(6, dict(recipe[4], angle=0.1))
-        for steps in ([], recipe, [recipe[1], recipe[0]]):
+        ref = next(s for s in recipe if s['stage']=='Torus touchup')
+        styled = [*recipe[:-1], dict(ref,enabled=True)]
+        for steps in ([], recipe, [recipe[1], recipe[0]], styled):
             settings = checked(steps)
             assert settings == steps
             result = build(blender, [str(source)], root, settings)
@@ -32,7 +34,7 @@ def smoke(blender):
             folder = root / result["run"]
             with zipfile.ZipFile(folder / "models.zip") as archive:
                 assert json.loads(archive.read("recipe.json")) == steps
-                if steps == recipe:
+                if steps in (recipe,styled):
                     assert model["after"]["stats"]["ngons"] > 0
                 elif steps:
                     assert model["after"]["stats"]["faces"] == 18 * 12 * 4 * 2

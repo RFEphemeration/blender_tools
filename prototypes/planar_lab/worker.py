@@ -16,6 +16,7 @@ from ngon_low_poly.geometry.transfer import replace_mesh
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cleanup import clean, diagnose
 from mix import apply_mix, counts
+from touchup import features, touchup
 
 
 def snapshot(objects, limit):
@@ -35,6 +36,7 @@ def snapshot(objects, limit):
     metrics['tris'], metrics['quads'], metrics['ngons'] = counts(whole)
     metrics['coverage'] = round(100*sum(f.calc_area() for f in whole.faces if len(f.verts)>4) /
                                 max(1e-30,sum(f.calc_area() for f in whole.faces)))
+    metrics['profile'] = features(whole)
     metrics['open'] = sum(not e.is_manifold for e in whole.edges)
     whole.free()
     return dict(points=coords, edges=edges, triangles=triangles, stats=metrics, issues=issues)
@@ -60,7 +62,7 @@ def edit(obj, recipe, warnings):
             if not config['enabled']:
                 continue
             stage = config['stage']
-            if stage not in ('Planar simplify','Clean geometry'):
+            if stage not in ('Planar simplify','Clean geometry','Torus touchup'):
                 if not editing:
                     bpy.ops.object.mode_set(mode='EDIT')
                     editing = True
@@ -82,7 +84,7 @@ def edit(obj, recipe, warnings):
                 run(ops.dissolve_limited, angle_limit=radians(config['angle']))
             elif stage == 'Make planar':
                 run(ops.face_make_planar, repeat=config['iterations'])
-            if stage in ('Make planar', 'Planar simplify', 'Clean geometry'):
+            if stage in ('Make planar', 'Planar simplify', 'Clean geometry', 'Torus touchup'):
                 if editing:
                     bpy.ops.object.mode_set(mode='OBJECT')
                     editing = False
@@ -120,6 +122,8 @@ def fit(obj, config, warnings):
                 warnings.append(f"{obj.name}: exact planar fit unavailable")
             finally:
                 trial.free()
+        if config['stage']=='Torus touchup':
+            touchup(bm, config)
         if config.get('mix'):
             apply_mix(bm,config,warnings,obj.name)
         if config['stage'] == 'Planar simplify':

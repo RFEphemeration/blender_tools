@@ -109,11 +109,21 @@ function display(data){
     if(key==='coverage')field.title='Surface area in polygons with 5 or more vertices'
     el('strong',field,'',stats[key].toLocaleString()+(key==='coverage'?'%':''))
    }
-   if(recipe.some(s=>s.enabled&&s.mix)&&stats.faces){
+   if(recipe.some(s=>s.enabled&&(s.mix||s.stage==='Torus touchup'))&&stats.faces){
     const mix=el('div',box,'composition')
     for(const [key,label] of Object.entries({ngons:'N-gons',tris:'Tris',quads:'Quads'})){
      const part=el('span',mix,key,label+' '+(100*stats[key]/stats.faces).toFixed(1)+'%')
      part.title=stats[key]+' of '+stats.faces+' faces'
+    }
+   }
+   if(recipe.some(s=>s.enabled&&s.stage==='Torus touchup')){
+    const p=stats.profile, row=el('div',box,'composition')
+    for(const [label,value,hint] of [
+     ['Concave 6+',p.concave+'/'+p.large,'Faces with 6+ sides and an inward turn over 10° · reference 20/27'],
+     ['Tri neighbors',Math.round(100*p.bridges)+'%','Triangles bordering an n-gon · reference 89%'],
+     ['Largest patch',p.patch,'Edge-connected triangles · reference 12'],
+     ['3–4 edges',Math.round(100*p.simple)+'%','Vertices with three or four edges · reference 73%']]){
+     el('span',row,'',label+' '+value).title=hint
     }
    }
    return c
@@ -154,7 +164,7 @@ function entry([stage,enabled,fields]){
 }
 function defaults(){
  const steps=stages.map(entry)
- const cleanup=steps.pop()
+ const cleanup=steps.splice(steps.findIndex(s=>s.stage==='Clean geometry'),1)[0]
  steps.splice(steps.findIndex(x=>x.stage==='Decimate')+1,0,{...cleanup})
  steps.splice(steps.findIndex(x=>x.stage==='Make planar')+1,0,cleanup)
  const dissolve=steps.find(x=>x.stage==='Limited dissolve')
@@ -213,6 +223,7 @@ function build(){
   action('⧉','Duplicate',()=>{recipe.splice(i+1,0,{...item});revise(i+1)},recipe.length>=24)
   action('×','Remove',()=>{recipe.splice(i,1);revise(i)})
   const body=el('div',group,'fields')
+  if(name==='Torus touchup')el('p',body,'reference','Reference · 20 of 27 large faces have inward turns over 10°. 55% n-gon area, 89% of triangles bordering n-gons. Movement is relative to median edge length.')
   const target=el('label',body,'field target','Apply to')
   const scope=el('select',target)
   for(const [key,title] of Object.entries({all:'All islands',boxy:'Boxy',other:'Other'}))scope.add(new Option(title,key))
