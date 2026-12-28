@@ -147,6 +147,7 @@
  [
   "Torus touchup", false,
   [
+   ["groups","Quad group penalty",250,0,500,10,"%"],
    ["square","Square junction penalty",250,0,500,10,"%"],
    ["strips","Quad run penalty",250,0,400,10,"%"],
    ["concavity","Concavity weight",100,0,300,10,"%"],

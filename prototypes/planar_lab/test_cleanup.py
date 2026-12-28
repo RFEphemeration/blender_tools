@@ -153,3 +153,35 @@ bm.normal_update()
 assert square_strength(center)==0 and features(bm)['square']==0
 bm.free()
 print("Square junction tests passed")
+
+from touchup import quad_groups
+for length in (2,6,7):
+    bm = strip_mesh(length)
+    profile = features(bm)
+    assert profile['largestGroup']==length and profile['crowded']==0
+    assert (profile['grouping']>0)==(length>6)
+    bm.free()
+
+def tile_mesh(tiles):
+    bm = bmesh.new()
+    verts = {}
+    for x,y in tiles:
+        loop = []
+        for xy in ((x,y),(x+1,y),(x+1,y+1),(x,y+1)):
+            if xy not in verts:
+                verts[xy] = bm.verts.new((*xy,0))
+            loop.append(verts[xy])
+        bm.faces.new(loop)
+    index_mesh(bm)
+    return bm
+
+bm = tile_mesh([(0,0),(1,0),(1,1),(2,2)])
+assert sorted(len(g) for g in quad_groups(bm))==[1,3]
+assert not quad_runs(bm)
+bm.free()
+bm = tile_mesh([(0,0),(1,0),(2,0),(1,1)])
+assert features(bm)['crowded']==1 and features(bm)['grouping']>0
+touchup(bm,dict(settings,groups=250))
+assert features(bm)['crowded']==0
+bm.free()
+print("Quad group tests passed")

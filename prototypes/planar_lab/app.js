@@ -139,6 +139,8 @@ function display(data){
     const p=stats.profile, row=el('div',box,'composition')
     for(const [label,value,hint] of [
      ['Square junctions',p.square,'Four edges with all four corners within 25° of a right angle'],
+     ['Largest quad group',p.largestGroup,'Quads connected by shared edges, including turns'],
+     ['Crowded quads',p.crowded,'Quads sharing edges with three or four other quads'],
      ['Quad runs',p.runs+(p.runs?' · max '+p.longest:''),'Strips of 3+ quads continuing across opposite edges'],
      ['Concave 6+',p.concave+'/'+p.large,'Faces with 6+ sides and an inward turn over 10° · reference 20/27'],
      ['Tri neighbors',Math.round(100*p.bridges)+'%','Triangles bordering an n-gon · reference 89%'],
@@ -361,7 +363,7 @@ function parseRecipe(text){
   }
   const filters='scope' in raw?[['share','',80,0,100,1],['tolerance','',6,0,30,1]]:[]
   for(const [key,,,min,max,increment] of [...def[2],...filters]){
-   if(['strips','square'].includes(key)&&raw[key]===undefined){step[key]=0;continue}
+   if(['strips','square','groups'].includes(key)&&raw[key]===undefined){step[key]=0;continue}
    if(def[0]==='Make planar'&&raw.mix===undefined&&key!=='iterations')continue
    const v=raw[key]
    if(!Number.isFinite(v)||v<min||v>max||Math.abs(v/increment-Math.round(v/increment))>1e-6)fail()

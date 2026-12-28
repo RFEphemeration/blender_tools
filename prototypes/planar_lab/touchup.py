@@ -55,6 +55,23 @@ def square_strength(v):
 SQUARE_CUTOFF = 1-(25/35)**2
 
 
+def quad_groups(bm):
+    """Edge-connected components, including turns and branches."""
+    remaining = {f for f in bm.faces if len(f.verts)==4}
+    while remaining:
+        group = [remaining.pop()]
+        degrees = {}
+        for f in group:
+            neighbors = {g for e in f.edges for g in e.link_faces
+                         if g!=f and len(g.verts)==4}
+            degrees[f] = len(neighbors)
+            for g in neighbors:
+                if g in remaining:
+                    remaining.remove(g)
+                    group.append(g)
+        yield degrees
+
+
 def features(bm):
     numbers = counts(bm)
     n = max(1,len(bm.faces))
@@ -75,7 +92,11 @@ def features(bm):
     turns = [notches(f) for f in bm.faces if len(f.verts)>=6]
     runs = quad_runs(bm)
     squares = [square_strength(v) for v in bm.verts]
-    return dict(square=sum(x>=SQUARE_CUTOFF for x in squares),
+    groups = [(len(group),sum(d>=3 for d in group.values())) for group in quad_groups(bm)]
+    return dict(largestGroup=max((size for size,_ in groups), default=0),
+                crowded=sum(c for _,c in groups),
+                grouping=sum(max(0,size-6)+2*c for size,c in groups)/max(1,len(bm.verts)),
+                square=sum(x>=SQUARE_CUTOFF for x in squares),
                 regularity=sum(squares)/max(1,len(squares)), runs=len(runs), longest=max(runs,default=0),
                 repetition=sum((length-2)**1.5 for length in runs)/n,
                 large=len(turns), concave=sum(bool(x) for x in turns),
@@ -87,12 +108,13 @@ def features(bm):
                 hubs=sum(max(0,len(v.link_edges)-5)**2 for v in bm.verts)/max(1,len(bm.verts)))
 
 
-def loss(x, emphasis=1, strips=0, square=0):
+def loss(x, emphasis=1, strips=0, square=0, groups=0):
     # Structural targets are one-sided so an already small patch needn't grow.
     mix = sum(abs(a-b/188) for a,b in zip(x['mix'],(89,49,50)))
     inward = (max(0,20/188-x['concave']/x['faces']) +
               .5*max(0,32/188-x['notches']/x['faces']))
-    return (square*x["regularity"] + strips*x["repetition"] + 2.5*emphasis*inward + mix + abs(x['coverage']-.5541) + .25*abs(x['complex']-27/188)
+    return (groups*x["grouping"] + square*x["regularity"] + strips*x["repetition"]
+            + 2.5*emphasis*inward + mix + abs(x['coverage']-.5541) + .25*abs(x['complex']-27/188)
             + .75*max(0,79/89-x['bridges']) + .6*max(0,144/196-x['simple'])
             + .35*max(0,x['hubs']-14/196) + .28*max(0,x['patch']-12)/max(12,x['patch']))
 
@@ -108,7 +130,19 @@ def strip_diagonals(bm):
                 yield 'split', face.verts[i].index,face.verts[i+2].index
 
 
-def candidates(bm, angle, emphasis, strips, square):
+def group_diagonals(bm):
+    # Prioritize branching points, then the interiors of oversized chains.
+    options = []
+    for group in quad_groups(bm):
+        for face,degree in group.items():
+            if degree>=3 or (len(group)>6 and degree==2):
+                options.append((-degree,-len(group),face.index,face))
+    for _,_,_,face in sorted(options):
+        for i in range(2):
+            yield 'split',face.verts[i].index,face.verts[i+2].index
+
+
+def candidates(bm, angle, emphasis, strips, square, groups):
     edges = []
     flips = []
     for e in bm.edges:
@@ -131,6 +165,8 @@ def candidates(bm, angle, emphasis, strips, square):
         edges.append((e.calc_face_angle()-.06*hubs-bonus,x,y))
         if len(a.verts)==len(b.verts)==3 and (hubs or junction):
             flips.append((-hubs,x,y))
+    if groups:
+        yield from group_diagonals(bm)
     if square:
         # Try a diagonal incident to the junction, even on a non-quad panel.
         options = set()
@@ -214,9 +250,10 @@ def attempt(bm, op, x, y, limit, angle):
 def touchup(bm, settings):
     index_mesh(bm)
     emphasis = settings['concavity']/100
+    groups = settings.get('groups',0)/100
     square = settings.get('square',0)/100
     strips = settings.get('strips',0)/100
-    if not bm.faces or loss(features(bm),emphasis,strips,square) < .0001:
+    if not bm.faces or loss(features(bm),emphasis,strips,square,groups) < .0001:
         return Counter()
     unit = scale(bm)
     limit = unit*settings['travel']/100
@@ -225,7 +262,7 @@ def touchup(bm, settings):
     current = bm.copy()
     profile = features(bm)
     index_mesh(current)
-    best = loss(profile,emphasis,strips,square)
+    best = loss(profile,emphasis,strips,square,groups)
     maximum = contacts(bm)
     narrow = sum(len(f.verts)==3 and width(f)<.02*unit for f in bm.faces)
     bent = sum(warped(f) for f in bm.faces)
@@ -233,7 +270,7 @@ def touchup(bm, settings):
     try:
         # Bound total work on dense meshes. Keep vertex indices stable across copies.
         budget = min(350, max(8, 90000//max(1,len(bm.faces))))
-        for i,(op,x,y) in enumerate(candidates(bm,angle,emphasis,strips,square)):
+        for i,(op,x,y) in enumerate(candidates(bm,angle,emphasis,strips,square,groups)):
             if i>=budget or sum(accepted.values())>=settings['budget']:
                 break
             if op=='junction':
@@ -250,12 +287,15 @@ def touchup(bm, settings):
                                                       for v in trial.verts):
                     continue
                 candidate = features(trial)
+                if groups>=1 and (candidate['crowded']>profile['crowded'] or
+                                  candidate['largestGroup']>max(6,profile['largestGroup'])):
+                    continue
                 if square>=1 and candidate['square']>profile['square']:
                     continue
                 if strips>=1 and (candidate['longest']>profile['longest'] or
                                   candidate['runs']>profile['runs']):
                     continue
-                score = loss(candidate,emphasis,strips,square)
+                score = loss(candidate,emphasis,strips,square,groups)
                 if score>=best-1e-7:
                     continue
                 validate_patch(trial.edges,trial.faces,{},retained_warp=set(trial.faces))
