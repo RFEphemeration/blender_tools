@@ -15,6 +15,7 @@ from ngon_low_poly.geometry.transfer import replace_mesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cleanup import clean, diagnose
+from mix import apply_mix, counts
 
 
 def snapshot(objects, limit):
@@ -31,7 +32,7 @@ def snapshot(objects, limit):
     triangles = [[l.vert.index for l in t] for t in tris]
     issues['colors'] = [issues['flags'].get(t[0].face.index) for t in tris]
     metrics = stats(whole) if whole.faces else dict(vertices=len(whole.verts), faces=0, normals=0, warped=0)
-    metrics['ngons'] = sum(len(f.verts)>4 for f in whole.faces)
+    metrics['tris'], metrics['quads'], metrics['ngons'] = counts(whole)
     metrics['coverage'] = round(100*sum(f.calc_area() for f in whole.faces if len(f.verts)>4) /
                                 max(1e-30,sum(f.calc_area() for f in whole.faces)))
     metrics['open'] = sum(not e.is_manifold for e in whole.edges)
@@ -119,6 +120,8 @@ def fit(obj, config, warnings):
                 warnings.append(f"{obj.name}: exact planar fit unavailable")
             finally:
                 trial.free()
+        if config.get('mix'):
+            apply_mix(bm,config,warnings,obj.name)
         if config['stage'] == 'Planar simplify':
             initial = stats(bm)
             goals = Goals(max(4,round(len(bm.verts)*config['vertices']/100)),

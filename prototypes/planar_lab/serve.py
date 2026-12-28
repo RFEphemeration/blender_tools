@@ -32,6 +32,8 @@ def checked(recipe):
             if type(value) not in (int, float) or not low <= value <= high:
                 raise ValueError('Invalid ' + key)
             item[key] = int(value) if step == 1 else value
+        if item.get('mix') and sum(item[k] for k in ('ngons','tris','quads')) != 100:
+            raise ValueError('Face percentages must total 100')
         if 'scope' in entry:
             scope = entry['scope']
             tolerance, share = entry['tolerance'], entry['share']

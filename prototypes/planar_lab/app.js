@@ -109,6 +109,13 @@ function display(data){
     if(key==='coverage')field.title='Surface area in polygons with 5 or more vertices'
     el('strong',field,'',stats[key].toLocaleString()+(key==='coverage'?'%':''))
    }
+   if(recipe.some(s=>s.enabled&&s.mix)&&stats.faces){
+    const mix=el('div',box,'composition')
+    for(const [key,label] of Object.entries({ngons:'N-gons',tris:'Tris',quads:'Quads'})){
+     const part=el('span',mix,key,label+' '+(100*stats[key]/stats.faces).toFixed(1)+'%')
+     part.title=stats[key]+' of '+stats.faces+' faces'
+    }
+   }
    return c
   })
   views[i]=pair(canvases,m,options,old[i]?.states)
@@ -214,11 +221,14 @@ function build(){
   const filters=item.scope==='all'?[]:[
    ['tolerance','Near 0° or 90°',6,0,30,1,'°'],
    ['share','Boxy if at least',80,0,100,1,'%']]
+  const ratios=['ngons','tris','quads']
+  const controls={}
   for(const [key,text,,min,max,step,unit] of [...filters,...fields]){
+   if(ratios.includes(key)&&!item.mix)continue
    const field=el('label',body,'field',text)
-   if(key==='repair'){
+   if(key==='repair'||key==='mix'){
     const check=el('input',field);check.type='checkbox';check.checked=!!item[key]
-    check.onchange=()=>{item[key]=Number(check.checked);changed()}
+    check.onchange=()=>{item[key]=Number(check.checked);revise(i)}
     continue
    }
    const box=el('span',field,'value'), num=el('input',box)
@@ -227,17 +237,29 @@ function build(){
    for(const input of [num,slider]){
     Object.assign(input,{min,max,step,value:item[key]});input.setAttribute('aria-label',name+' '+text+(input===num?' value':''))
    }
+   function paint(){
+    slider.value=num.value=item[key]
+    slider.style.setProperty('--fill',100*(item[key]-min)/(max-min)+'%')
+   }
+   controls[key]=paint
    function sync(){
     num.value=slider.value
     item[key]=+slider.value
-    slider.style.setProperty('--fill',100*(item[key]-min)/(max-min)+'%')
+    if(ratios.includes(key)){
+     const [a,b]=ratios.filter(k=>k!==key)
+     const rest=100-item[key], total=item[a]+item[b]
+     item[a]=Math.round(rest*(total?item[a]/total:.5))
+     item[b]=rest-item[a]
+     controls[a]();controls[b]()
+    }
+    paint()
     updateStatus()
    }
    slider.oninput=sync
    slider.onchange=changed
    num.onchange=()=>{if(num.value!=='')slider.value=num.value;sync();changed()}
    num.onkeydown=e=>{if(e.key==='Enter')num.blur()}
-   sync()
+   paint()
   }
  })
 }
@@ -298,10 +320,12 @@ function parseRecipe(text){
   }
   const filters='scope' in raw?[['share','',80,0,100,1],['tolerance','',6,0,30,1]]:[]
   for(const [key,,,min,max,increment] of [...def[2],...filters]){
+   if(def[0]==='Make planar'&&raw.mix===undefined&&key!=='iterations')continue
    const v=raw[key]
    if(!Number.isFinite(v)||v<min||v>max||Math.abs(v/increment-Math.round(v/increment))>1e-6)fail()
    step[key]=v
   }
+  if(step.mix!==undefined&&step.ngons+step.tris+step.quads!==100)fail()
   return step
  })
 }

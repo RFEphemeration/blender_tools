@@ -65,3 +65,28 @@ assert sum(len(p.vertices)==3 for p in box.data.polygons)==12
 assert sum(len(p.vertices)==4 for p in box.data.polygons)==864
 assert not box.data.validate()
 print('Mixed island filters passed')
+
+from mix import apply_mix, counts
+from worker import index_mesh
+
+def test_mix(points,faces,goal):
+    bm = bmesh.new()
+    verts = [bm.verts.new(p) for p in points]
+    for loop in faces:
+        bm.faces.new([verts[i] for i in loop])
+    index_mesh(bm)
+    warnings = []
+    apply_mix(bm,dict(zip(('tris','quads','ngons'),goal)),warnings,'test')
+    result = counts(bm)
+    bm.free()
+    assert not warnings, warnings
+    return result
+
+assert test_mix(square,quad,(100,0,0)) == [2,0,0]
+assert test_mix(square,[(0,1,2),(0,2,3)],(0,100,0)) == [0,1,0]
+assert test_mix(square+[(2,0,0),(2,1,0)],quad+[(1,4,5,2)],(0,0,100)) == [0,0,1]
+assert test_mix(square+[(1,0,1),(1,1,1)],quad+[(1,4,5,2)],(0,0,100)) == [0,2,0]
+# One of three quads split gives two triangles and two quads.
+assert test_mix(square+[(2,0,0),(2,1,0),(3,0,0),(3,1,0)],
+                quad+[(1,4,5,2),(4,6,7,5)],(50,50,0)) == [2,2,0]
+print("Mix tests passed")
