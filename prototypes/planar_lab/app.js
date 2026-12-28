@@ -23,7 +23,7 @@ function button(parent,k,title,fn,show=false){
  b.innerHTML=icon(k);if(show)el('span',b,'',title)
  b.onclick=fn;return b
 }
-const options={edges:true,dots:true,grid:true,linked:true,warn:false}
+const options={edges:true,dots:true,grid:true,linked:true,warn:false,squares:false}
 let stages,recipe,shown='',busy=false,pending=false,views=[],focused=null,runId='',version=''
 const status=$('#status')
 function updateStatus(msg){
@@ -63,6 +63,7 @@ function focus(index){
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&focused!==null)focus(null)})
 let compareTouchup=true
 function display(data){
+ if(!recipe.some(s=>s.enabled&&s.stage==='Torus touchup'))options.squares=false
  const rendered=JSON.stringify(recipe)
  const old=views;views=[];old.forEach(v=>v?.dispose())
  $('#cards').replaceChildren()
@@ -137,12 +138,22 @@ function display(data){
    if(recipe.some(s=>s.enabled&&s.stage==='Torus touchup')){
     const p=stats.profile, row=el('div',box,'composition')
     for(const [label,value,hint] of [
+     ['Square junctions',p.square,'Four edges with all four corners within 25° of a right angle'],
      ['Quad runs',p.runs+(p.runs?' · max '+p.longest:''),'Strips of 3+ quads continuing across opposite edges'],
      ['Concave 6+',p.concave+'/'+p.large,'Faces with 6+ sides and an inward turn over 10° · reference 20/27'],
      ['Tri neighbors',Math.round(100*p.bridges)+'%','Triangles bordering an n-gon · reference 89%'],
      ['Largest patch',p.patch,'Edge-connected triangles · reference 12'],
      ['3–4 edges',Math.round(100*p.simple)+'%','Vertices with three or four edges · reference 73%']]){
-     el('span',row,'',label+' '+value).title=hint
+     if(label==='Square junctions'){
+      const b=el('button',row,'squareToggle',label+' '+value)
+      b.title=hint+' · Click to highlight both views'
+      b.setAttribute('aria-pressed',String(options.squares))
+      b.onclick=()=>{
+       options.squares=!options.squares
+       document.querySelectorAll('.squareToggle').forEach(control=>control.setAttribute('aria-pressed',String(options.squares)))
+       refresh()
+      }
+     }else el('span',row,'',label+' '+value).title=hint
     }
    }
    return c
@@ -350,7 +361,7 @@ function parseRecipe(text){
   }
   const filters='scope' in raw?[['share','',80,0,100,1],['tolerance','',6,0,30,1]]:[]
   for(const [key,,,min,max,increment] of [...def[2],...filters]){
-   if(key==='strips'&&raw.strips===undefined){step.strips=0;continue}
+   if(['strips','square'].includes(key)&&raw[key]===undefined){step[key]=0;continue}
    if(def[0]==='Make planar'&&raw.mix===undefined&&key!=='iterations')continue
    const v=raw[key]
    if(!Number.isFinite(v)||v<min||v>max||Math.abs(v/increment-Math.round(v/increment))>1e-6)fail()

@@ -28,7 +28,7 @@ def checked(recipe):
             raise ValueError('Invalid stage')
         item = dict(stage=name, enabled=entry['enabled'])
         for key, _, _, low, high, step, _ in FIELDS[name]:
-            value = entry.get(key,0) if key=='strips' else entry[key]
+            value = entry.get(key,0) if key in ('strips','square') else entry[key]
             if type(value) not in (int, float) or not low <= value <= high:
                 raise ValueError('Invalid ' + key)
             item[key] = int(value) if step == 1 else value

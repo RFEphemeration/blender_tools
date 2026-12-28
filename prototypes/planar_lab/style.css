@@ -111,3 +111,6 @@ main.focus .card:not(.expanded){display:none}
 
 .touchReport{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 14px;font-size:12px;color:#a8d6cb;background:#172523}
 .touchReport button{font-size:12px;color:#91ebd0;border:1px solid #3e5c56;padding:4px 8px}
+
+.composition .squareToggle{padding:0;font:inherit;color:#ffc77d;text-decoration:underline;text-underline-offset:2px}
+.composition .squareToggle[aria-pressed=true]{color:#ffaf3c;background:#483318}

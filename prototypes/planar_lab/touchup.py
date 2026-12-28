@@ -43,6 +43,18 @@ def quad_runs(bm):
     return runs
 
 
+def square_strength(v):
+    """Measure the four face corners, including on curved surfaces and n-gons."""
+    if len(v.link_edges)!=4 or len(v.link_faces)!=4 or not v.is_manifold:
+        return 0.
+    deviation = max(abs(loop.calc_angle()-radians(90)) for loop in v.link_loops)
+    # Smooth falloff keeps near misses from becoming attractive stopping points.
+    return max(0.,1-(deviation/radians(35))**2)
+
+
+SQUARE_CUTOFF = 1-(25/35)**2
+
+
 def features(bm):
     numbers = counts(bm)
     n = max(1,len(bm.faces))
@@ -62,7 +74,9 @@ def features(bm):
     area = sum(f.calc_area() for f in bm.faces)
     turns = [notches(f) for f in bm.faces if len(f.verts)>=6]
     runs = quad_runs(bm)
-    return dict(runs=len(runs), longest=max(runs,default=0),
+    squares = [square_strength(v) for v in bm.verts]
+    return dict(square=sum(x>=SQUARE_CUTOFF for x in squares),
+                regularity=sum(squares)/max(1,len(squares)), runs=len(runs), longest=max(runs,default=0),
                 repetition=sum((length-2)**1.5 for length in runs)/n,
                 large=len(turns), concave=sum(bool(x) for x in turns),
                 notches=sum(turns), faces=n, mix=[x/n for x in numbers],
@@ -73,12 +87,12 @@ def features(bm):
                 hubs=sum(max(0,len(v.link_edges)-5)**2 for v in bm.verts)/max(1,len(bm.verts)))
 
 
-def loss(x, emphasis=1, strips=0):
+def loss(x, emphasis=1, strips=0, square=0):
     # Structural targets are one-sided so an already small patch needn't grow.
     mix = sum(abs(a-b/188) for a,b in zip(x['mix'],(89,49,50)))
     inward = (max(0,20/188-x['concave']/x['faces']) +
               .5*max(0,32/188-x['notches']/x['faces']))
-    return (strips*x["repetition"] + 2.5*emphasis*inward + mix + abs(x['coverage']-.5541) + .25*abs(x['complex']-27/188)
+    return (square*x["regularity"] + strips*x["repetition"] + 2.5*emphasis*inward + mix + abs(x['coverage']-.5541) + .25*abs(x['complex']-27/188)
             + .75*max(0,79/89-x['bridges']) + .6*max(0,144/196-x['simple'])
             + .35*max(0,x['hubs']-14/196) + .28*max(0,x['patch']-12)/max(12,x['patch']))
 
@@ -94,7 +108,7 @@ def strip_diagonals(bm):
                 yield 'split', face.verts[i].index,face.verts[i+2].index
 
 
-def candidates(bm, angle, emphasis, strips):
+def candidates(bm, angle, emphasis, strips, square):
     edges = []
     flips = []
     for e in bm.edges:
@@ -107,15 +121,30 @@ def candidates(bm, angle, emphasis, strips):
         hubs = sum(max(0,len(v.link_edges)-4) for v in e.verts)
         # Joining along an edge adds the two interior angles at each end.
         # Only prioritize predicted notches on locally convex input corners.
-        bonus = 0
+        junction = sum(square_strength(v) for v in e.verts) if square else 0
+        bonus = .16*square*junction
         if len(a.verts)+len(b.verts)>=8:
             for v in e.verts:
                 loops = [l for l in v.link_loops if l.face in (a,b)]
                 if all(l.is_convex for l in loops) and sum(l.calc_angle() for l in loops)>radians(190):
                     bonus += .16*emphasis
         edges.append((e.calc_face_angle()-.06*hubs-bonus,x,y))
-        if len(a.verts)==len(b.verts)==3 and hubs:
+        if len(a.verts)==len(b.verts)==3 and (hubs or junction):
             flips.append((-hubs,x,y))
+    if square:
+        # Try a diagonal incident to the junction, even on a non-quad panel.
+        options = set()
+        for tri in bm.calc_loop_triangles():
+            if len(tri[0].face.verts)<4:
+                continue
+            for i,loop in enumerate(tri):
+                a,b = loop.vert,tri[i-1].vert
+                if a.index<b.index and not bm.edges.get((a,b)):
+                    gain = square_strength(a)+square_strength(b)
+                    if gain:
+                        options.add((-gain,a.index,b.index))
+        for _,x,y in sorted(options):
+            yield 'junction',x,y
     if strips:
         yield from strip_diagonals(bm)
     for _,x,y in sorted(edges):
@@ -185,8 +214,9 @@ def attempt(bm, op, x, y, limit, angle):
 def touchup(bm, settings):
     index_mesh(bm)
     emphasis = settings['concavity']/100
+    square = settings.get('square',0)/100
     strips = settings.get('strips',0)/100
-    if not bm.faces or loss(features(bm),emphasis,strips) < .0001:
+    if not bm.faces or loss(features(bm),emphasis,strips,square) < .0001:
         return Counter()
     unit = scale(bm)
     limit = unit*settings['travel']/100
@@ -194,7 +224,8 @@ def touchup(bm, settings):
     start = [v.co.copy() for v in bm.verts]
     current = bm.copy()
     profile = features(bm)
-    best = loss(profile,emphasis,strips)
+    index_mesh(current)
+    best = loss(profile,emphasis,strips,square)
     maximum = contacts(bm)
     narrow = sum(len(f.verts)==3 and width(f)<.02*unit for f in bm.faces)
     bent = sum(warped(f) for f in bm.faces)
@@ -202,9 +233,13 @@ def touchup(bm, settings):
     try:
         # Bound total work on dense meshes. Keep vertex indices stable across copies.
         budget = min(350, max(8, 90000//max(1,len(bm.faces))))
-        for i,(op,x,y) in enumerate(candidates(bm,angle,emphasis,strips)):
+        for i,(op,x,y) in enumerate(candidates(bm,angle,emphasis,strips,square)):
             if i>=budget or sum(accepted.values())>=settings['budget']:
                 break
+            if op=='junction':
+                if max(square_strength(current.verts[x]),square_strength(current.verts[y]))==0:
+                    continue
+                op='split'
             trial = current.copy()
             try:
                 index_mesh(trial)
@@ -215,10 +250,12 @@ def touchup(bm, settings):
                                                       for v in trial.verts):
                     continue
                 candidate = features(trial)
+                if square>=1 and candidate['square']>profile['square']:
+                    continue
                 if strips>=1 and (candidate['longest']>profile['longest'] or
                                   candidate['runs']>profile['runs']):
                     continue
-                score = loss(candidate,emphasis,strips)
+                score = loss(candidate,emphasis,strips,square)
                 if score>=best-1e-7:
                     continue
                 validate_patch(trial.edges,trial.faces,{},retained_warp=set(trial.faces))

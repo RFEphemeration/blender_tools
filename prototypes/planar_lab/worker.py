@@ -17,7 +17,7 @@ from ngon_low_poly.geometry.transfer import replace_mesh
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cleanup import clean, diagnose
 from mix import apply_mix, counts
-from touchup import features, touchup
+from touchup import features, touchup, square_strength, SQUARE_CUTOFF
 
 
 def append_object(whole, obj):
@@ -38,6 +38,7 @@ def describe(whole, limit):
     coords = [[round(x, 7) for x in v.co] for v in whole.verts]
     edges = [[v.index for v in e.verts] for e in whole.edges]
     issues = diagnose(whole, limit)
+    issues['squares'] = [v.index for v in whole.verts if square_strength(v)>=SQUARE_CUTOFF]
     tris = whole.calc_loop_triangles()
     triangles = [[l.vert.index for l in t] for t in tris]
     issues['colors'] = [issues['flags'].get(t[0].face.index) for t in tris]

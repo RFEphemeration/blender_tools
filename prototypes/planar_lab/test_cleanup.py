@@ -139,3 +139,17 @@ touchup(bm,dict(settings,strips=250))
 assert max(quad_runs(bm),default=0)<6
 bm.free()
 print("Quad strip tests passed")
+
+from touchup import square_strength
+bm = bmesh.new()
+center = bm.verts.new((0,0,0))
+ring = [bm.verts.new(p) for p in [(1,0,0),(0,1,0),(-1,0,0),(0,-1,0)]]
+for i,v in enumerate(ring):
+    bm.faces.new([center,ring[i-1],v])
+index_mesh(bm)
+assert features(bm)['square']==1 and not quad_runs(bm)
+ring[0].co.y=1.5
+bm.normal_update()
+assert square_strength(center)==0 and features(bm)['square']==0
+bm.free()
+print("Square junction tests passed")

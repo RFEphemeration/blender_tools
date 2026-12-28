@@ -106,6 +106,13 @@ function draw(canvas, mesh, state, scale, options, active) {
       if(visible(x,y,z))ctx.fillRect(x-3*ratio,y-3*ratio,6*ratio,6*ratio)
     }
   }
+  if(options.squares){
+    ctx.strokeStyle='#ffab29';ctx.lineWidth=2*ratio
+    for(const i of mesh.issues.squares){
+      const [x,y,z]=points[i]
+      if(visible(x,y,z))ctx.strokeRect(x-4*ratio,y-4*ratio,8*ratio,8*ratio)
+    }
+  }
   if(options.dots){
     ctx.fillStyle='#090b0d';ctx.beginPath()
     for(const [x,y,z] of points) if(visible(x,y,z)){
